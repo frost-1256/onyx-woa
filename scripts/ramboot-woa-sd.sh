@@ -4,10 +4,9 @@
 set -euo pipefail
 
 WOA_ROOT=/home/spring/onyx-woa
-HV_ROOT=/home/spring/onyx-win10x
 FB=/home/spring/.nix-profile/bin/fastboot
 HV="$WOA_ROOT/out/onyx-woa-hv.bin"
-FD="$HV_ROOT/out/ONYX64_EFI.fd"
+FD="$WOA_ROOT/out/ONYX64_EFI.fd"
 DTB=/home/spring/onyx-unixnu/uefi-onyx/Resources/DTBs/onyx.dtb
 
 [ -f "$HV" ]  || { echo "Missing $HV"; exit 1; }

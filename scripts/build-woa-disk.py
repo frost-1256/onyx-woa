@@ -282,6 +282,9 @@ def build_esp():
 [\\Objects\\{{7619dcc9-fafe-11d9-b411-000476eba25f}}\\Elements\\22000002]
 "Element"=hex(1):{utf16_reg("\\Windows")}
 
+[\\Objects\\{{7619dcc9-fafe-11d9-b411-000476eba25f}}\\Elements\\16000049]
+"Element"=hex(3):01
+
 [\\Objects\\{{7619dcc9-fafe-11d9-b411-000476eba25f}}\\Elements\\25000020]
 "Element"=hex(3):00,00,00,00,00,00,00,00
 

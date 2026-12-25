@@ -177,6 +177,7 @@ void hv_main(uint64_t dtb_pa) {
 
     hv_vgic_init();
     hv_timer_init();        /* CNTHP, shared by vSDHCI and GT9110 touch driver */
+    hv_mali_init();         /* Power on MT8168 Mali-G52 MC1 @ 450 MHz for WDDM 2.0 */
     hv_osk_init();          /* Always-on-top DISP_OVL0 Layer 3 OSK @ 0xB7C38000 */
     hv_vtouch_init();       /* Virtual 1-port xHCI + HID touch+kbd @ 0x11250000, INTID 250 */
     hv_puts(COL_GREEN, "  [EL2] Physical GICv3 (EOImode=1) + vGICv2 + vTouch + OSK OK\n");

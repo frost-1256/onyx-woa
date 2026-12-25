@@ -100,5 +100,24 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "ONYX64", "MT8168  ", 0x00000001)
                 }
             }
         }
+
+        /* Arm Mali-G52 MC1 GPU (0x13040000, 16 KiB; Job SPI 203 -> GSIV 235, MMU SPI 202 -> 234, GPU SPI 201 -> 233) */
+        Device (GPU0)
+        {
+            Name (_HID, "MTK8168")
+            Name (_UID, 0)
+            Name (_CCA, 0)
+
+            Method (_STA, 0, NotSerialized)
+            {
+                Return (0x0F)
+            }
+
+            Name (_CRS, ResourceTemplate ()
+            {
+                Memory32Fixed (ReadWrite, 0x13040000, 0x00004000)
+                Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 235, 234, 233 }
+            })
+        }
     }
 }

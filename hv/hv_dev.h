@@ -58,4 +58,5 @@ void hv_vsdhci_enable(void);
 int  hv_vsdhci_mmio(struct hv_regs *regs, uint64_t ipa, uint32_t esr);
 void hv_vsdhci_phys_irq(void);
 void hv_vsdhci_timer_irq(void);
+void hv_mali_init(void);
 #endif
