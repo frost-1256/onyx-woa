@@ -1,0 +1,17 @@
+[Defines]
+  DEC_SPECIFICATION              = 0x0001001A
+  PACKAGE_NAME                   = Onyx64Pkg
+  PACKAGE_GUID                   = 4f4e5958-5254-4152-4d33-325545464900
+  PACKAGE_VERSION                = 0.1
+
+[Includes]
+  Include
+
+[Guids]
+  gOnyxRtTokenSpaceGuid          = { 0x4f4e5958, 0x5254, 0x4152, { 0x4d, 0x33, 0x32, 0x55, 0x45, 0x46, 0x49, 0x01 } }
+
+[PcdsFixedAtBuild]
+  gOnyxRtTokenSpaceGuid.PcdOnyxFbBase|0xB7850000|UINT32|0x00000001
+  gOnyxRtTokenSpaceGuid.PcdOnyxFbSize|0x003E8000|UINT32|0x00000002
+  gOnyxRtTokenSpaceGuid.PcdOnyxFbWidth|800|UINT32|0x00000003
+  gOnyxRtTokenSpaceGuid.PcdOnyxFbHeight|1280|UINT32|0x00000004

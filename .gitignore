@@ -1,0 +1,17 @@
+# Proprietary Windows ISO/WIM images, extracted partitions, registry hives, and build outputs
+out/
+hv/build/
+__pycache__/
+*.iso
+*.wim
+*.esd
+*.img
+*.simg
+*.bin
+*.elf
+*.fd
+*.o
+*.raw
+*.ppm
+*.png
+*.log

@@ -1,0 +1,17 @@
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = OnyxSerialPortLib
+  FILE_GUID                      = 4f4e5958-5254-4152-4d33-325545464911
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = SerialPortLib
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  IoLib
+
+[Sources.common]
+  OnyxSerialPortLib.c

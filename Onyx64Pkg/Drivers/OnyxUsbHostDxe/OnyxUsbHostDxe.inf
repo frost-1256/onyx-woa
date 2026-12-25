@@ -1,0 +1,26 @@
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = OnyxUsbHostDxe
+  FILE_GUID                      = 4f4e5958-5254-5553-4248-4f5354445845
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = OnyxUsbHostInitialize
+
+[Sources]
+  OnyxUsbHostDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  Onyx64Pkg/Onyx64Pkg.dec
+
+[LibraryClasses]
+  DebugLib
+  IoLib
+  TimerLib
+  NonDiscoverableDeviceRegistrationLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Depex]
+  TRUE
