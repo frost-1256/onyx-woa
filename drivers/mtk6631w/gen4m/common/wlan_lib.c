@@ -1158,6 +1158,7 @@ uint32_t wlanAdapterStart(IN struct ADAPTER *prAdapter,
 
 	do {
 		if (!bAtResetFlow) {
+			DBGLOG(INIT, INFO, "S3.1: nicAllocateAdapterMemory\n");
 			u4Status = nicAllocateAdapterMemory(prAdapter);
 			if (u4Status != WLAN_STATUS_SUCCESS) {
 				DBGLOG(INIT, ERROR,
@@ -1202,6 +1203,7 @@ uint32_t wlanAdapterStart(IN struct ADAPTER *prAdapter,
 
 		if (!bAtResetFlow) {
 			/* 4 <1> Initialize the Adapter */
+			DBGLOG(INIT, INFO, "S3.2: nicInitializeAdapter\n");
 			u4Status = nicInitializeAdapter(prAdapter);
 			if (u4Status != WLAN_STATUS_SUCCESS) {
 				DBGLOG(INIT, ERROR,
@@ -1221,6 +1223,7 @@ uint32_t wlanAdapterStart(IN struct ADAPTER *prAdapter,
 		}
 
 		/* 4 <5> HIF SW info initialize */
+		DBGLOG(INIT, INFO, "S3.3: halHifSwInfoInit\n");
 		if (!halHifSwInfoInit(prAdapter)) {
 			DBGLOG(INIT, ERROR, "halHifSwInfoInit failed!\n");
 			u4Status = WLAN_STATUS_FAILURE;
@@ -1232,6 +1235,7 @@ uint32_t wlanAdapterStart(IN struct ADAPTER *prAdapter,
 		HAL_ENABLE_FWDL(prAdapter, TRUE);
 
 		/* 4 <7> Get ECO Version */
+		DBGLOG(INIT, INFO, "S3.4: wlanSetChipEcoInfo\n");
 		if (wlanSetChipEcoInfo(prAdapter) != WLAN_STATUS_SUCCESS) {
 			DBGLOG(INIT, ERROR, "wlanSetChipEcoInfo failed!\n");
 			u4Status = WLAN_STATUS_FAILURE;
@@ -1252,7 +1256,9 @@ uint32_t wlanAdapterStart(IN struct ADAPTER *prAdapter,
 		/* 2. Initialize Tx Resource to fw download state */
 		nicTxInitResetResource(prAdapter);
 
+		DBGLOG(INIT, INFO, "S3.5: wlanDownloadFW\n");
 		u4Status = wlanDownloadFW(prAdapter);
+		DBGLOG(INIT, INFO, "S3.5: wlanDownloadFW rc=0x%x\n", u4Status);
 		if (u4Status != WLAN_STATUS_SUCCESS) {
 			eFailReason = RAM_CODE_DOWNLOAD_FAIL;
 			glSetRstReason(RST_FW_DL_FAIL);
@@ -1321,6 +1327,7 @@ uint32_t wlanAdapterStart(IN struct ADAPTER *prAdapter,
 					wlanQueryNicCapability(prAdapter);
 
 				/* 4. query for NIC capability V2 */
+				DBGLOG(INIT, INFO, "S3.6: wlanQueryNicCapabilityV2\n");
 				u4Status = wlanQueryNicCapabilityV2(prAdapter);
 				if (u4Status !=  WLAN_STATUS_SUCCESS) {
 					DBGLOG(INIT, WARN,

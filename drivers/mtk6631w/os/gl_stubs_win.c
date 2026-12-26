@@ -393,7 +393,7 @@ u_int8_t kalChannelFormatSwitch(struct cfg80211_chan_def *def,
     return FALSE;
 }
 
-u_int8_t kalIsConfigurationExist(struct GLUE_INFO *g) { (void)g; return TRUE; }
+u_int8_t kalIsConfigurationExist(struct GLUE_INFO *g) { (void)g; return FALSE; }
 struct REG_INFO *kalGetConfiguration(struct GLUE_INFO *g) { return g ? &g->rRegInfo : NULL; }
 u_int8_t kalCfgDataRead(struct GLUE_INFO *g, uint32_t o, ssize_t l, uint16_t *d) { (void)g; (void)o; (void)l; (void)d; return FALSE; }
 u_int8_t kalCfgDataRead16(struct GLUE_INFO *g, uint32_t o, uint16_t *d) { (void)g; (void)o; (void)d; return FALSE; }

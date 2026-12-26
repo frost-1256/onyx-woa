@@ -356,8 +356,8 @@ static int wmt_cmd_expect(const uint8_t *cmd, uint32_t cmd_len,
 
 static int connsys_hw_power_on(const struct connsys_fw_stage *st, uint64_t stage_pa)
 {
-    /* 0. Clear 4 MiB Connsys EMI and set INFRACFG_AO EMI + Perisys remapping */
-    memzero_nc(CONSYS_EMI_PA, CONSYS_EMI_SIZE);
+    /* 0. Clear Connsys EMI (preserve top 16 KiB at 0xB33FC000 for persistent driver crash log) */
+    memzero_nc(CONSYS_EMI_PA, CONSYS_EMI_SIZE - 0x4000U);
     wr32(IFR_CONSYS_EMI_MAP,  (rd32(IFR_CONSYS_EMI_MAP)  & 0xFFFFF000U) | (uint32_t)((CONSYS_EMI_PA >> 24) & 0xFFFU));
     wr32(IFR_CONSYS_PERI_MAP, (rd32(IFR_CONSYS_PERI_MAP) & 0xF000FFFFU) | (0x010U << 16));
     hv_dsb();

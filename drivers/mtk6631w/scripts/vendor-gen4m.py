@@ -423,6 +423,30 @@ def transform_file(rel: str, text: str) -> str:
         text = text.replace("offsetof(struct\n\t\t\tPATCH_FORMAT_T, ucPatchImage)", "sizeof(struct PATCH_FORMAT_T)")
     if rel == "common/wlan_lib.c":
         text = text.replace("(prEvent + prChipInfo->init_evt_rxd_size)", "((uint8_t *)prEvent + prChipInfo->init_evt_rxd_size)")
+        text = text.replace(
+            "u4Status = nicAllocateAdapterMemory(prAdapter);",
+            "DBGLOG(INIT, INFO, \"S3.1: nicAllocateAdapterMemory\\n\");\n\t\t\tu4Status = nicAllocateAdapterMemory(prAdapter);",
+        )
+        text = text.replace(
+            "u4Status = nicInitializeAdapter(prAdapter);",
+            "DBGLOG(INIT, INFO, \"S3.2: nicInitializeAdapter\\n\");\n\t\t\tu4Status = nicInitializeAdapter(prAdapter);",
+        )
+        text = text.replace(
+            "if (!halHifSwInfoInit(prAdapter)) {",
+            "DBGLOG(INIT, INFO, \"S3.3: halHifSwInfoInit\\n\");\n\t\tif (!halHifSwInfoInit(prAdapter)) {",
+        )
+        text = text.replace(
+            "if (wlanSetChipEcoInfo(prAdapter) != WLAN_STATUS_SUCCESS) {",
+            "DBGLOG(INIT, INFO, \"S3.4: wlanSetChipEcoInfo\\n\");\n\t\tif (wlanSetChipEcoInfo(prAdapter) != WLAN_STATUS_SUCCESS) {",
+        )
+        text = text.replace(
+            "u4Status = wlanDownloadFW(prAdapter);",
+            "DBGLOG(INIT, INFO, \"S3.5: wlanDownloadFW\\n\");\n\t\tu4Status = wlanDownloadFW(prAdapter);\n\t\tDBGLOG(INIT, INFO, \"S3.5: wlanDownloadFW rc=0x%x\\n\", u4Status);",
+        )
+        text = text.replace(
+            "u4Status = wlanQueryNicCapabilityV2(prAdapter);",
+            "DBGLOG(INIT, INFO, \"S3.6: wlanQueryNicCapabilityV2\\n\");\n\t\t\t\tu4Status = wlanQueryNicCapabilityV2(prAdapter);",
+        )
     if rel == "hif/hal_pdma.c":
         text = text.replace("RingBaseVa += u4DescSize;", "RingBaseVa = (uint8_t *)RingBaseVa + u4DescSize;")
         text = text.replace("rIntrStatus = (union WPDMA_INT_STA_STRUCT)prHifInfo->u4IntStatus;", "rIntrStatus.word = prHifInfo->u4IntStatus;")

@@ -321,6 +321,8 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
                                              WLAN_FLAG_2G4_WF1 | WLAN_FLAG_5G_WF1);
         for (int i = 0; i < DBG_MODULE_NUM; i++)
             aucDebugModule[i] = DBG_CLASS_ERROR | DBG_CLASS_WARN | DBG_CLASS_STATE;
+        aucDebugModule[DBG_INIT_IDX] = 0xFF;
+        aucDebugModule[DBG_HAL_IDX]  = DBG_CLASS_ERROR | DBG_CLASS_WARN | DBG_CLASS_STATE | DBG_CLASS_INFO;
         onyx_log_printf("STAGE 30: DONE!\n");
     }
 
