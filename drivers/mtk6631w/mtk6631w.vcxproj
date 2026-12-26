@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|ARM64">
+      <Configuration>Debug</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{7A4C8E21-6631-4B0A-9F12-816800000001}</ProjectGuid>
+    <TemplateGuid>{dd38f7fc-d7bd-488b-9242-7d8754cde80d}</TemplateGuid>
+    <RootNamespace>mtk6631w</RootNamespace>
+    <MinimumVisualStudioVersion>14.0</MinimumVisualStudioVersion>
+    <Configuration>Release</Configuration>
+    <Platform Condition="'$(Platform)' == ''">ARM64</Platform>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+
+  <PropertyGroup Label="Configuration">
+    <TargetVersion>Windows10</TargetVersion>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
+    <PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
+    <ConfigurationType>Driver</ConfigurationType>
+    <DriverType>WDM</DriverType>
+    <DriverTargetPlatform>Universal</DriverTargetPlatform>
+    <Inf2CatWindowsVersionList>10_RS3_ARM64,10_RS4_ARM64,10_RS5_ARM64,10_19H1_ARM64,10_VB_ARM64,10_CO_ARM64,10_NI_ARM64</Inf2CatWindowsVersionList>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level2</WarningLevel>
+      <TreatWarningAsError>false</TreatWarningAsError>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <DisableSpecificWarnings>4018;4047;4057;4090;4100;4101;4115;4127;4131;4133;4146;4152;4189;4200;4201;4204;4206;4214;4242;4244;4245;4267;4295;4305;4310;4311;4312;4389;4456;4457;4459;4701;4702;4706;4996;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <PreprocessorDefinitions>NDIS_MINIPORT_DRIVER=1;NDIS630_MINIPORT=1;NDIS_WDM=1;BINARY_COMPATIBLE=0;CONNAC=1;_HIF_AXI=1;CFG_WIFI_IP_SET=1;CFG_MTK_ANDROID_WMT=1;CFG_MTK_ANDROID_EMI=1;CFG_SUPPORT_CONNAC2X=0;CFG_SUPPORT_CONNAC2X_2x2=0;CFG_SUPPORT_802_11AX=0;CFG_SUPPORT_802_11BE=0;CFG_SUPPORT_WIFI_6G=0;CFG_SUPPORT_TWT=0;CFG_TWT_SMART_STA=0;CFG_SUPPORT_CONNINFRA=0;CFG_ANDORID_CONNINFRA_SUPPORT=0;CFG_ANDORID_CONNINFRA_COREDUMP_SUPPORT=0;CFG_SUPPORT_PRE_ON_PHY_ACTION=0;CFG_SUPPORT_POWER_THROTTLING=0;CFG_SUPPORT_NAN=0;CFG_SUPPORT_AEE=0;CFG_SUPPORT_DEBUG_FS=0;CFG_MTK_MDDP_SUPPORT=0;CFG_DOWNLOAD_DYN_MEMORY_MAP=0;CFG_ENABLE_HOST_BUS_TIMEOUT=0;CFG_SUPPORT_CHNL_CONFLICT_REVISE=0;CFG_SUPPORT_DUAL_STA=0;CFG_TC1_FEATURE=0;CFG_TC3_FEATURE=0;CFG_TC10_FEATURE=0;CONFIG_MTK_MD_SUPPORT=0;CONFIG_WLAN_SERVICE=0;CONFIG_TEST_ENGINE_OFFLOAD=0;CFG_SUPPORT_PKT_OFLD=0;CFG_SUPPORT_APF=0;CFG_SUPPORT_IGMP_OFLD=0;CFG_SUPPORT_RA_OFLD=0;CFG_SUPPORT_PASSPOINT=0;CFG_ENABLE_GTK_FRAME_FILTER=0;CFG_MET_PACKET_TRACE_SUPPORT=0;CFG_MET_TAG_SUPPORT=0;DBG=0;BUILD_QA_DBG=0;DRIVER_BUILD_DATE="20261227";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)os\include;$(MSBuildThisFileDirectory)gen4m\include;$(MSBuildThisFileDirectory)gen4m\include\nic;$(MSBuildThisFileDirectory)gen4m\include\mgmt;$(MSBuildThisFileDirectory)gen4m\include\chips;$(MSBuildThisFileDirectory)gen4m\hif\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>ndis.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+    <Inf>
+      <SpecifyArchitecture>true</SpecifyArchitecture>
+      <Architecture>arm64</Architecture>
+    </Inf>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <!-- Windows NDIS 6.30 + AXI HIF + KAL layer -->
+    <ClCompile Include="os\ndis_miniport.c" />
+    <ClCompile Include="os\axi_win.c" />
+    <ClCompile Include="os\gl_kal_win.c" />
+    <ClCompile Include="os\gl_stubs_win.c" />
+
+    <!-- gen4m common -->
+    <ClCompile Include="gen4m\common\dump.c" />
+    <ClCompile Include="gen4m\common\wlan_lib.c" />
+    <ClCompile Include="gen4m\common\wlan_oid.c" />
+    <ClCompile Include="gen4m\common\debug.c" />
+
+    <!-- gen4m nic -->
+    <ClCompile Include="gen4m\nic\nic.c" />
+    <ClCompile Include="gen4m\nic\nic_tx.c" />
+    <ClCompile Include="gen4m\nic\nic_txd_v1.c" />
+    <ClCompile Include="gen4m\nic\nic_rxd_v1.c" />
+    <ClCompile Include="gen4m\nic\nic_rx.c" />
+    <ClCompile Include="gen4m\nic\nic_pwr_mgt.c" />
+    <ClCompile Include="gen4m\nic\nic_rate.c" />
+    <ClCompile Include="gen4m\nic\cmd_buf.c" />
+    <ClCompile Include="gen4m\nic\que_mgt.c" />
+    <ClCompile Include="gen4m\nic\nic_cmd_event.c" />
+    <ClCompile Include="gen4m\nic\nic_umac.c" />
+
+    <!-- gen4m mgmt -->
+    <ClCompile Include="gen4m\mgmt\ais_fsm.c" />
+    <ClCompile Include="gen4m\mgmt\aaa_fsm.c" />
+    <ClCompile Include="gen4m\mgmt\assoc.c" />
+    <ClCompile Include="gen4m\mgmt\auth.c" />
+    <ClCompile Include="gen4m\mgmt\bss.c" />
+    <ClCompile Include="gen4m\mgmt\cnm.c" />
+    <ClCompile Include="gen4m\mgmt\cnm_timer.c" />
+    <ClCompile Include="gen4m\mgmt\cnm_mem.c" />
+    <ClCompile Include="gen4m\mgmt\hem_mbox.c" />
+    <ClCompile Include="gen4m\mgmt\mib.c" />
+    <ClCompile Include="gen4m\mgmt\privacy.c" />
+    <ClCompile Include="gen4m\mgmt\rate.c" />
+    <ClCompile Include="gen4m\mgmt\rlm.c" />
+    <ClCompile Include="gen4m\mgmt\rlm_domain.c" />
+    <ClCompile Include="gen4m\mgmt\reg_rule.c" />
+    <ClCompile Include="gen4m\mgmt\rlm_obss.c" />
+    <ClCompile Include="gen4m\mgmt\rlm_protection.c" />
+    <ClCompile Include="gen4m\mgmt\rsn.c" />
+    <ClCompile Include="gen4m\mgmt\saa_fsm.c" />
+    <ClCompile Include="gen4m\mgmt\scan.c" />
+    <ClCompile Include="gen4m\mgmt\scan_fsm.c" />
+    <ClCompile Include="gen4m\mgmt\scan_cache.c" />
+    <ClCompile Include="gen4m\mgmt\tkip_mic.c" />
+    <ClCompile Include="gen4m\mgmt\qosmap.c" />
+    <ClCompile Include="gen4m\mgmt\ap_selection.c" />
+    <ClCompile Include="gen4m\mgmt\wmm.c" />
+    <ClCompile Include="gen4m\mgmt\thrm.c" />
+    <ClCompile Include="gen4m\mgmt\mscs.c" />
+    <ClCompile Include="gen4m\mgmt\ie_sort.c" />
+    <ClCompile Include="gen4m\mgmt\stats.c" />
+
+    <!-- gen4m chips (CONNAC 1.0) -->
+    <ClCompile Include="gen4m\chips\common\cmm_asic_connac.c" />
+    <ClCompile Include="gen4m\chips\common\dbg_connac.c" />
+    <ClCompile Include="gen4m\chips\common\fw_dl.c" />
+    <ClCompile Include="gen4m\chips\connac\connac.c" />
+
+    <!-- gen4m hif (PDMA) -->
+    <ClCompile Include="gen4m\hif\hal_pdma.c" />
+    <ClCompile Include="gen4m\hif\kal_pdma.c" />
+    <ClCompile Include="gen4m\hif\dbg_pdma.c" />
+    <ClCompile Include="gen4m\hif\sw_wfdma.c" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Inf Include="mtk6631w.inf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FilesToPackage Include="$(TargetPath)" />
+    <FilesToPackage Include="@(Inf->'%(CopyOutput)')" Condition="'@(Inf)'!=''" />
+  </ItemGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

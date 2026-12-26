@@ -1,0 +1,85 @@
+name: Build Windows ARM64 Drivers
+
+on:
+  push:
+    paths:
+      - 'drivers/**'
+      - '.github/workflows/drivers.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WDK_VERSION: '10.0.26100.0'
+
+jobs:
+  mtk6631w:
+    name: mtk6631w (ARM64, test-signed)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+        with:
+          msbuild-architecture: x64
+
+      - name: Build mtk6631w.sys (ARM64)
+        shell: pwsh
+        run: |
+          msbuild drivers\mtk6631w\mtk6631w.vcxproj `
+            /p:Configuration=Release /p:Platform=ARM64 `
+            /p:WindowsTargetPlatformVersion=$env:WDK_VERSION `
+            /p:SignMode=Off /m /nologo /v:minimal
+          if ($LASTEXITCODE -ne 0) { throw "msbuild failed" }
+
+      - name: Build onyxwifi.exe (ARM64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: arm64
+
+      - name: Compile onyxwifi.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pkg\mtk6631w | Out-Null
+          cl /nologo /W3 /O2 /I drivers\mtk6631w\os\include drivers\mtk6631w\tools\onyxwifi.c /Fe:pkg\mtk6631w\onyxwifi.exe
+          if ($LASTEXITCODE -ne 0) { throw "onyxwifi build failed" }
+
+      - name: Package and Test-Sign
+        shell: pwsh
+        run: |
+          $out = "pkg\mtk6631w"
+          Get-ChildItem drivers\mtk6631w -Recurse -Include "mtk6631w.sys","mtk6631w.inf" |
+            Where-Object { $_.FullName -match '\\ARM64\\Release\\' } |
+            Copy-Item -Destination $out -Force
+          if (-not (Test-Path "$out\mtk6631w.sys")) { throw "mtk6631w.sys not found" }
+
+          $kits = 'C:\Program Files (x86)\Windows Kits\10'
+          $st   = Join-Path $kits "bin\$env:WDK_VERSION\x86\signtool.exe"
+          $i2c  = Join-Path $kits "bin\$env:WDK_VERSION\x86\inf2cat.exe"
+          $pw   = 'onyx-woa-test'
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Onyx WoA Test Signing' `
+                    -CertStoreLocation Cert:\CurrentUser\My -HashAlgorithm SHA256 -NotAfter (Get-Date).AddYears(5)
+          Export-PfxCertificate -Cert $cert -FilePath C:\onyx.pfx -Password (ConvertTo-SecureString $pw -Force -AsPlainText) | Out-Null
+
+          $iv = (Get-ChildItem $kits -Recurse -Filter infverif.exe -ErrorAction SilentlyContinue |
+                   Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1).FullName
+          if ($iv) {
+            Write-Host "InfVerif: $iv"
+            & $iv /v "$out\mtk6631w.inf"
+            if ($LASTEXITCODE) { Write-Host "InfVerif warning/code: $LASTEXITCODE" }
+          }
+
+          & $i2c /driver:"$((Resolve-Path $out).Path)" /os:10_RS3_ARM64
+          if ($LASTEXITCODE) { throw "inf2cat failed: $LASTEXITCODE" }
+          & $st sign /fd sha256 /f C:\onyx.pfx /p $pw "$out\mtk6631w.sys" "$out\mtk6631w.cat"
+          if ($LASTEXITCODE) { throw "signtool failed: $LASTEXITCODE" }
+          Get-ChildItem $out | Format-Table Name, Length
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mtk6631w-arm64
+          path: pkg/mtk6631w/
+          if-no-files-found: error

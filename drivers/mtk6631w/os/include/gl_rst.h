@@ -1,0 +1,28 @@
+#ifndef _GL_RST_H
+#define _GL_RST_H
+
+enum _ENUM_CHIP_RESET_REASON_TYPE_T {
+    RST_PROCESS_ABNORMAL_INT = 1,
+    RST_DRV_OWN_FAIL,
+    RST_FW_ASSERT_DONE,
+    RST_RX_ERROR,
+    RST_WDT,
+    RST_SMC_CMD_FAIL,
+    RST_DEV_REG_ACCESS_FAIL,
+    RST_REASON_MAX
+};
+
+enum ENUM_RESET_STATUS {
+    RESET_FAIL = 0,
+    RESET_SUCCESS
+};
+
+#define glResetTrigger(a, f, f2, l)    do { (void)(a); (void)(f); (void)(f2); (void)(l); } while (0)
+#define glResetTriggerWithCode(a, f, c, f2, l) do { (void)(a); (void)(f); (void)(c); (void)(f2); (void)(l); } while (0)
+#define glGetRstReason(r)              do { (void)(r); } while (0)
+#define glSetRstReason(r)              do { (void)(r); } while (0)
+#define kalIsResetting()               (FALSE)
+
+extern uint64_t u8ResetTime;
+
+#endif /* _GL_RST_H */
