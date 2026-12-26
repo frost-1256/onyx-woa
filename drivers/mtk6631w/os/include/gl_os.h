@@ -419,5 +419,7 @@ void wlanGetConfig(struct ADAPTER *prAdapter);
 void wlanNvramSetState(enum ENUM_NVRAM_STATE state);
 netdev_tx_t wlanHardStartXmit(struct sk_buff *prSkb, struct net_device *prDev);
 u_int8_t wextSrchDesiredWAPIIE(IN uint8_t *pucIEStart, IN int32_t i4TotalIeLen, OUT uint8_t **ppucDesiredIE);
+uint32_t get_low_latency_mode(void);
+void nicCmdEventListmode(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf);
 
 #endif /* _GL_OS_H */

@@ -9,10 +9,12 @@ HV="$WOA_ROOT/out/onyx-woa-hv.bin"
 FD="$WOA_ROOT/out/ONYX64_EFI.fd"
 DTB="$WOA_ROOT/out/onyx.dtb"
 MALI_DIR="$WOA_ROOT/out/maliwddm-arm64/maliwddm"
+WIFI_DIR="$WOA_ROOT/out/mtk6631w"
 FW_DIR="/home/spring/onyx-kali/firmware"
 UPDATE_ALL=0
 UPDATE_MALI=0
 UPDATE_FW=0
+UPDATE_WIFI=0
 DO_BOOT=1
 
 for arg in "$@"; do
@@ -20,8 +22,9 @@ for arg in "$@"; do
     --all)     UPDATE_ALL=1 ;;
     --mali)    UPDATE_MALI=1 ;;
     --fw)      UPDATE_FW=1 ;;
+    --wifi)    UPDATE_WIFI=1 ;;
     --no-boot) DO_BOOT=0 ;;
-    *) echo "Usage: $0 [--all] [--mali] [--fw] [--no-boot]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--all] [--mali] [--fw] [--wifi] [--no-boot]" >&2; exit 2 ;;
   esac
 done
 
@@ -94,6 +97,37 @@ if [ "$UPDATE_FW" -eq 1 ] && [ -d "$FW_DIR" ]; then
     [ -f "$FW_DIR/$f" ] && deploy_file "$FW_DIR/$f" "/woa/fw/$f"
   done
   "$FB" oem run:"fatls mmc 1:1 /woa/fw"
+fi
+
+if [ "$UPDATE_WIFI" -eq 1 ] && [ -d "$WIFI_DIR" ]; then
+  "$FB" oem run:"fatmkdir mmc 1:1 /woa/wifi" || true
+  for f in mtk6631w.sys mtk6631w.inf mtk6631w.cat mtk6631w-test.cer onyxwifi.exe; do
+    [ -f "$WIFI_DIR/$f" ] && deploy_file "$WIFI_DIR/$f" "/woa/wifi/$f"
+  done
+  TMP_WBAT=$(mktemp)
+  cat <<'EOF' | sed 's/$/\r/' > "$TMP_WBAT"
+@echo off
+setlocal
+echo === Onyx MT6631 Wi-Fi Driver Installer ===
+if exist S:\woa\wifi\mtk6631w-test.cer (
+  certutil -addstore Root S:\woa\wifi\mtk6631w-test.cer
+  certutil -addstore TrustedPublisher S:\woa\wifi\mtk6631w-test.cer
+)
+copy /Y S:\woa\wifi\onyxwifi.exe C:\Windows\System32\onyxwifi.exe
+if exist S:\woa\fw\WIFI_RAM_CODE_soc1_0_1a_1.bin (
+  copy /Y S:\woa\fw\WIFI_RAM_CODE_soc1_0_1a_1.bin C:\Windows\System32\drivers\WIFI_RAM_CODE_soc1_0_1a_1.bin
+)
+pnputil /add-driver S:\woa\wifi\mtk6631w.inf /install
+echo.
+echo === Status ===
+onyxwifi status
+echo.
+echo === Last Log ===
+onyxwifi log
+EOF
+  deploy_file "$TMP_WBAT" "/w.bat"
+  rm -f "$TMP_WBAT"
+  "$FB" oem run:"fatls mmc 1:1 /woa/wifi"
 fi
 
 echo "=== Verifying /woa/ on mmc 1:1 ==="

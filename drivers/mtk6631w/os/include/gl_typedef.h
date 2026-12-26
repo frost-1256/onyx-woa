@@ -1,6 +1,10 @@
 #ifndef _GL_TYPEDEF_H
 #define _GL_TYPEDEF_H
 
+#ifdef _MSC_VER
+#pragma warning(disable: 4296)
+#endif
+
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>

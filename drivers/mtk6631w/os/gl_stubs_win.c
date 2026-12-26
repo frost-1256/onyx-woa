@@ -444,6 +444,15 @@ int8_t kalIndicateOpModeChange(struct ADAPTER *prAdapter, uint8_t ucBssIdx, uint
     (void)prAdapter; (void)ucBssIdx; (void)ucChannelBw; (void)ucTxNss; (void)ucRxNss;
     return 0;
 }
+void kalIndicateChannelSwitch(IN struct GLUE_INFO *prGlueInfo, IN enum ENUM_CHNL_EXT eSco, IN uint8_t ucChannelNum, IN enum ENUM_BAND eBand)
+{
+    (void)prGlueInfo; (void)eSco; (void)ucChannelNum; (void)eBand;
+}
+uint32_t get_low_latency_mode(void) { return 0; }
+void nicCmdEventListmode(IN struct ADAPTER *prAdapter, IN struct CMD_INFO *prCmdInfo, IN uint8_t *pucEventBuf)
+{
+    (void)prAdapter; (void)prCmdInfo; (void)pucEventBuf;
+}
 int _kalRequestFirmware(const struct firmware **fw_entry, const char *name, struct device *dev)
 {
     (void)name; (void)dev;

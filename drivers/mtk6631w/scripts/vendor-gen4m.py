@@ -522,6 +522,10 @@ def transform_file(rel: str, text: str) -> str:
         text = text.replace("prCurrSwRfb->pvHeader +\n\t\t\t\t\t\tMAC_ADDR_LEN", "(uint8_t *)prCurrSwRfb->pvHeader + MAC_ADDR_LEN")
         text = text.replace("prSwRfb->pvHeader + prSwRfb->u2HeaderLen", "(uint8_t *)prSwRfb->pvHeader + prSwRfb->u2HeaderLen")
         text = text.replace(
+            "DBGLOG_MEM8(RX, WARN, (uint8_t *) prRxStatus,\n\t\t\t\t\tsizeof(*prRxStatus));",
+            "DBGLOG_MEM8(RX, WARN, (uint8_t *) prRxStatus,\n\t\t\t\t\t32);",
+        )
+        text = text.replace(
             "DBGLOG_MEM8(RX, WARN,\n\t\t\t\t\t\tprCurrSwRfb->pvHeader,",
             "DBGLOG_MEM8(RX, WARN,\n\t\t\t\t\t\t(uint8_t *)prCurrSwRfb->pvHeader,",
         )

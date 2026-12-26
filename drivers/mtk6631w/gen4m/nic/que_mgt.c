@@ -3096,7 +3096,7 @@ struct SW_RFB *qmHandleRxPackets(IN struct ADAPTER *prAdapter,
 				DBGLOG(RX, WARN,
 				       "rxStatusGroup4 for data packet is NULL, drop this packet, and dump RXD and Packet\n");
 				DBGLOG_MEM8(RX, WARN, (uint8_t *) prRxStatus,
-					sizeof(*prRxStatus));
+					32);
 				if (prCurrSwRfb->pvHeader)
 					DBGLOG_MEM8(RX, WARN,
 						(uint8_t *)prCurrSwRfb->pvHeader,

@@ -442,6 +442,7 @@ void kalWowProcess(IN struct GLUE_INFO *prGlueInfo, uint8_t enable);
 int kalExternalAuthRequest(IN struct ADAPTER *prAdapter, IN uint8_t uBssIndex);
 void kalUpdateDeauthInfo(IN struct GLUE_INFO *prGlueInfo, IN uint8_t *pucFrameBody, IN uint32_t u4FrameBodyLen, IN uint8_t ucBssIndex);
 int8_t kalIndicateOpModeChange(struct ADAPTER *prAdapter, uint8_t ucBssIdx, uint8_t ucChannelBw, uint8_t ucTxNss, uint8_t ucRxNss);
+void kalIndicateChannelSwitch(IN struct GLUE_INFO *prGlueInfo, IN enum ENUM_CHNL_EXT eSco, IN uint8_t ucChannelNum, IN enum ENUM_BAND eBand);
 int _kalRequestFirmware(const struct firmware **fw_entry, const char *name, struct device *dev);
 void release_firmware(const struct firmware *fw);
 
