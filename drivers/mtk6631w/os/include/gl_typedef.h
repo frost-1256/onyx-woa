@@ -2,7 +2,7 @@
 #define _GL_TYPEDEF_H
 
 #ifdef _MSC_VER
-#pragma warning(disable: 4296)
+#pragma warning(disable: 4296 4701 4703)
 #endif
 
 #include <stdint.h>
