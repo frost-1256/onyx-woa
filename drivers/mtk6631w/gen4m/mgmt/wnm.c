@@ -436,7 +436,7 @@ void wnmSendBTMResponseFrame(IN struct ADAPTER *adapter,
 	if (!prMsduInfo)
 		return;
 	prTxFrame = (struct ACTION_BTM_RSP_FRAME *)
-		((unsigned long)(prMsduInfo->prPacket) + MAC_TX_RESERVED_FIELD);
+		((uintptr_t)(prMsduInfo->prPacket) + MAC_TX_RESERVED_FIELD);
 
 	/* 2 Compose The Mac Header. */
 	prTxFrame->u2FrameCtrl = MAC_FRAME_ACTION;
@@ -539,7 +539,7 @@ void wnmSendBTMQueryFrame(IN struct ADAPTER *prAdapter,
 	if (!prMsduInfo)
 		return;
 	prTxFrame = (struct ACTION_BTM_QUERY_FRAME
-			     *)((unsigned long)(prMsduInfo->prPacket) +
+			     *)((uintptr_t)(prMsduInfo->prPacket) +
 				MAC_TX_RESERVED_FIELD);
 
 	/* 2 Compose The Mac Header. */

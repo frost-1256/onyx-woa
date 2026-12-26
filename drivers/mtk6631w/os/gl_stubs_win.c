@@ -151,12 +151,12 @@ static int parse_u64(const char *s, unsigned int base, uint64_t *out, int *neg)
     return 0;
 }
 
-int kal_strtoul(const char *s, unsigned int base, unsigned long *res)
+int kal_strtoul(const char *s, unsigned int base, uintptr_t *res)
 {
     uint64_t v = 0; int neg = 0;
     int rc = parse_u64(s, base, &v, &neg);
     if (rc || neg) return -EINVAL;
-    *res = (unsigned long)v;
+    *res = (uintptr_t)v;
     return 0;
 }
 int kal_strtou8(const char *s, unsigned int base, uint8_t *res)
@@ -274,14 +274,14 @@ int32_t kalPerMonEnable(struct GLUE_INFO *g) { (void)g; return 0; }
 int32_t kalPerMonStart(struct GLUE_INFO *g) { (void)g; return 0; }
 int32_t kalPerMonStop(struct GLUE_INFO *g) { (void)g; return 0; }
 int32_t kalPerMonDestroy(struct GLUE_INFO *g) { (void)g; return 0; }
-void kalPerMonHandler(struct ADAPTER *a, unsigned long p) { (void)a; (void)p; }
+void kalPerMonHandler(struct ADAPTER *a, uintptr_t p) { (void)a; (void)p; }
 uint32_t kalPerMonGetInfo(struct ADAPTER *a, uint8_t *b, uint32_t m) { (void)a; (void)b; (void)m; return 0; }
 int32_t kalBoostCpu(struct ADAPTER *a, uint32_t t, uint32_t th) { (void)a; (void)t; (void)th; return 0; }
 int32_t kalCheckTputLoad(struct ADAPTER *a, uint32_t c, uint32_t t, int32_t p, uint32_t u) { (void)a; (void)c; (void)t; (void)p; (void)u; return 0; }
 uint32_t kalGetCpuBoostThreshold(void) { return 0; }
 uint32_t kalGetEmiMetOffset(void) { return 0; }
 void kalSetEmiMetOffset(uint32_t off) { (void)off; }
-void kalSetRpsMap(struct GLUE_INFO *g, unsigned long v) { (void)g; (void)v; }
+void kalSetRpsMap(struct GLUE_INFO *g, uintptr_t v) { (void)g; (void)v; }
 int32_t kalSetCpuNumFreq(uint32_t c, uint32_t f) { (void)c; (void)f; return 0; }
 int32_t kalPerMonSetForceEnableFlag(uint8_t f) { (void)f; return 0; }
 int32_t kalFbNotifierReg(struct GLUE_INFO *g) { (void)g; return 0; }
@@ -297,7 +297,7 @@ void kalSchedScanStopped(struct GLUE_INFO *g, u_int8_t f) { (void)g; (void)f; }
 void kalSetFwOwnEvent2Hif(struct GLUE_INFO *g) { (void)g; }
 void kalSetSerTimeoutEvent(struct GLUE_INFO *g) { (void)g; }
 void kalSetDrvIntEvent(struct GLUE_INFO *g) { (void)g; }
-void kalSetHifIntEvent(struct GLUE_INFO *g, unsigned long b) { (void)g; (void)b; }
+void kalSetHifIntEvent(struct GLUE_INFO *g, uintptr_t b) { (void)g; (void)b; }
 void kalSetWmmUpdateEvent(struct GLUE_INFO *g) { (void)g; }
 void kalSetMdCrashEvent(struct GLUE_INFO *g) { (void)g; }
 void kalSetHifDbgEvent(struct GLUE_INFO *g) { (void)g; }

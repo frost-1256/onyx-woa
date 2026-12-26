@@ -3322,7 +3322,7 @@ void nicExtEventReCalData(IN struct ADAPTER *prAdapter, IN uint8_t *pucEventBuf)
 	prReCalData = (struct EXT_EVENT_RECAL_DATA_T *)pucEventBuf;
 	switch (prReCalData->u4Type) {
 	case 0: {
-		unsigned long ulTmpData;
+		uintptr_t ulTmpData;
 
 		prReCalData->u.ucData[9] = '\0';
 		prReCalData->u.ucData[19] = '\0';

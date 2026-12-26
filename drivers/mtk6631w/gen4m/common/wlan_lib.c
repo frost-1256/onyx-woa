@@ -922,7 +922,7 @@ void wlanOnPostFirmwareReady(IN struct ADAPTER *prAdapter,
 	cnmTimerInitTimer(prAdapter,
 			  &prAdapter->rOidTimeoutTimer,
 			  (PFN_MGMT_TIMEOUT_FUNC) wlanReleasePendingOid,
-			  (unsigned long) NULL);
+			  (uintptr_t) NULL);
 
 	prAdapter->ucOidTimeoutCount = 0;
 
@@ -933,7 +933,7 @@ void wlanOnPostFirmwareReady(IN struct ADAPTER *prAdapter,
 			  &prAdapter->rPacketDelaySetupTimer,
 			  (PFN_MGMT_TIMEOUT_FUNC)
 				wlanReturnPacketDelaySetupTimeout,
-			  (unsigned long) NULL);
+			  (uintptr_t) NULL);
 
 	/* Power state initialization */
 	prAdapter->fgWiFiInSleepyState = FALSE;
@@ -2726,7 +2726,7 @@ void wlanReleaseCommand(IN struct ADAPTER *prAdapter,
  */
 /*----------------------------------------------------------------------------*/
 void wlanReleasePendingOid(IN struct ADAPTER *prAdapter,
-			   IN unsigned long ulParamPtr)
+			   IN uintptr_t ulParamPtr)
 {
 	struct QUE *prCmdQue;
 	struct QUE rTempCmdQue;
@@ -2919,7 +2919,7 @@ void wlanReleasePendingCMDbyBssIdx(IN struct ADAPTER
  */
 /*----------------------------------------------------------------------------*/
 void wlanReturnPacketDelaySetupTimeout(IN struct ADAPTER
-				       *prAdapter, IN unsigned long ulParamPtr)
+				       *prAdapter, IN uintptr_t ulParamPtr)
 {
 	struct RX_CTRL *prRxCtrl;
 	struct SW_RFB *prSwRfb = NULL;
@@ -4517,13 +4517,13 @@ void wlanClearBssInScanningResult(IN struct ADAPTER
 			 */
 			if (u4IELength > 0) {
 				u4IEMoveLength = prWlanInfo->u4ScanIEBufferUsage
-					- (((unsigned long) pucIEPtr)
+					- (((uintptr_t) pucIEPtr)
 					+ u4IELength
-					- ((unsigned long)
+					- ((uintptr_t)
 					(&(prWlanInfo->aucScanIEBuf[0]))));
 
 				kalMemCopy(pucIEPtr,
-					   (uint8_t *) (((unsigned long)
+					   (uint8_t *) (((uintptr_t)
 					   pucIEPtr) + u4IELength),
 					   u4IEMoveLength);
 
@@ -4536,7 +4536,7 @@ void wlanClearBssInScanningResult(IN struct ADAPTER
 					if (prWlanInfo->apucScanResultIEs[j] >
 					    pucIEPtr) {
 					prWlanInfo->apucScanResultIEs[j] =
-					    (uint8_t *)((unsigned long)
+					    (uint8_t *)((uintptr_t)
 					    (prWlanInfo->apucScanResultIEs[j]) -
 					    u4IELength);
 					}
@@ -5858,7 +5858,7 @@ uint32_t wlanCheckSystemConfiguration(IN struct ADAPTER
 					struct IE_SSID, aucSSID) +
 					prSsid->ucLength -
 					WLAN_MAC_MGMT_HEADER_LEN,
-				 (uint8_t *) ((unsigned long) (prBeacon) +
+				 (uint8_t *) ((uintptr_t) (prBeacon) +
 					WLAN_MAC_MGMT_HEADER_LEN));
 	}
 #endif
@@ -5914,7 +5914,7 @@ uint32_t wlanCheckSystemConfiguration(IN struct ADAPTER
 					 OFFSET_OF(struct IE_SSID,
 						aucSSID) + prSsid->ucLength -
 						WLAN_MAC_MGMT_HEADER_LEN,
-					 (uint8_t *) ((unsigned long) (prBeacon)
+					 (uint8_t *) ((uintptr_t) (prBeacon)
 						+ WLAN_MAC_MGMT_HEADER_LEN));
 		}
 	}
@@ -13536,7 +13536,7 @@ void wlanTpeFlush(struct GLUE_INFO *prGlueInfo)
 #if KERNEL_VERSION(4, 15, 0) <= LINUX_VERSION_CODE
 void wlanTpeTimeoutHandler(struct timer_list *timer)
 #else
-void wlanTpeTimeoutHandler(unsigned long ulData)
+void wlanTpeTimeoutHandler(uintptr_t ulData)
 #endif
 {
 #if KERNEL_VERSION(4, 15, 0) <= LINUX_VERSION_CODE
@@ -13587,7 +13587,7 @@ void wlanTpeInit(struct GLUE_INFO *prGlueInfo)
 #else
 	init_timer(&prGlueInfo->rTpeTimer);
 	prGlueInfo->rTpeTimer.function = wlanTpeTimeoutHandler;
-	prGlueInfo->rTpeTimer.data = ((unsigned long) prGlueInfo);
+	prGlueInfo->rTpeTimer.data = ((uintptr_t) prGlueInfo);
 #endif
 	prGlueInfo->rTpeTimer.expires = jiffies - 10;
 	add_timer(&prGlueInfo->rTpeTimer);

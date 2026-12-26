@@ -1590,26 +1590,26 @@ struct WIFI_FEM_CFG {
 struct PERF_MONITOR {
 	struct TIMER rPerfMonTimer;
 	OS_SYSTIME rLastUpdateTime;
-	unsigned long ulPerfMonFlag;
-	unsigned long ulLastTxBytes[BSS_DEFAULT_NUM];
-	unsigned long ulLastRxBytes[BSS_DEFAULT_NUM];
-	unsigned long ulLastTxPackets[BSS_DEFAULT_NUM];
-	unsigned long ulLastRxPackets[BSS_DEFAULT_NUM];
-	unsigned long ulTxPacketsDiffLastSec[BSS_DEFAULT_NUM];
-	unsigned long ulRxPacketsDiffLastSec[BSS_DEFAULT_NUM];
+	uintptr_t ulPerfMonFlag;
+	uintptr_t ulLastTxBytes[BSS_DEFAULT_NUM];
+	uintptr_t ulLastRxBytes[BSS_DEFAULT_NUM];
+	uintptr_t ulLastTxPackets[BSS_DEFAULT_NUM];
+	uintptr_t ulLastRxPackets[BSS_DEFAULT_NUM];
+	uintptr_t ulTxPacketsDiffLastSec[BSS_DEFAULT_NUM];
+	uintptr_t ulRxPacketsDiffLastSec[BSS_DEFAULT_NUM];
 	uint64_t ulThroughput; /* in bps */
-	unsigned long ulTxTp[BSS_DEFAULT_NUM]; /* in Bps */
-	unsigned long ulRxTp[BSS_DEFAULT_NUM]; /* in Bps */
+	uintptr_t ulTxTp[BSS_DEFAULT_NUM]; /* in Bps */
+	uintptr_t ulRxTp[BSS_DEFAULT_NUM]; /* in Bps */
 	uint32_t u4UpdatePeriod; /* in ms */
 	uint32_t u4TarPerfLevel;
 	uint32_t u4CurrPerfLevel;
 	uint32_t u4UsedCnt;
-	unsigned long ulTotalTxSuccessCount;
-	unsigned long ulTotalTxFailCount;
+	uintptr_t ulTotalTxSuccessCount;
+	uintptr_t ulTotalTxFailCount;
 };
 
 struct HIF_STATS {
-	unsigned long ulUpdatePeriod; /* in ms */
+	uintptr_t ulUpdatePeriod; /* in ms */
 	uint32_t u4HwIsrCount;
 	uint32_t u4SwIsrCount;
 	uint32_t u4CmdInCount; /* cmd from main_thread to hif_thread */
@@ -2007,7 +2007,7 @@ struct ADAPTER {
 #if (CFG_HW_WMM_BY_BSS == 1)
 	uint8_t ucHwWmmEnBit;
 #endif
-	unsigned long ulSuspendFlag;
+	uintptr_t ulSuspendFlag;
 	struct WIFI_FEM_CFG rWifiFemCfg;
 
 	/* Smar Gear */

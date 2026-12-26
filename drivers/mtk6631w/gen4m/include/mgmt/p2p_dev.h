@@ -230,7 +230,7 @@ void p2pDevFsmRunEventAbort(IN struct ADAPTER *prAdapter,
 		IN struct P2P_DEV_FSM_INFO *prP2pDevFsmInfo);
 
 void p2pDevFsmRunEventTimeout(IN struct ADAPTER *prAdapter,
-		IN unsigned long ulParamPtr);
+		IN uintptr_t ulParamPtr);
 
 /*================ Message Event =================*/
 void p2pDevFsmRunEventScanRequest(IN struct ADAPTER *prAdapter,

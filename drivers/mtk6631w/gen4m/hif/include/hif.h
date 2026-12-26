@@ -88,7 +88,7 @@ extern int mtk_wcn_wlan_unreg(void);
 
 #if (CFG_SUPPORT_CONNINFRA == 1)
 extern wait_queue_head_t g_waitq_rst;
-extern unsigned long g_ulFlag;
+extern uintptr_t g_ulFlag;
 extern KAL_WAKE_LOCK_T *g_IntrWakeLock;
 #endif
 /*******************************************************************************
@@ -199,7 +199,7 @@ struct GL_HIF_INFO {
 	u_int8_t fgMbxReadClear;
 
 	uint32_t u4IntStatus;
-	unsigned long ulIntFlag;
+	uintptr_t ulIntFlag;
 
 	struct MSDU_TOKEN_INFO rTokenInfo;
 
@@ -411,7 +411,7 @@ uint32_t glRegisterBus(probe_card pfProbe, remove_card pfRemove);
 
 void glUnregisterBus(remove_card pfRemove);
 
-void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie);
+void glSetHifInfo(struct GLUE_INFO *prGlueInfo, uintptr_t ulCookie);
 
 void glClearHifInfo(struct GLUE_INFO *prGlueInfo);
 

@@ -374,7 +374,7 @@ void cnmDbdcPreConnectionEnableDecision(
 void cnmDbdcRuntimeCheckDecision(IN struct ADAPTER *prAdapter,
 	IN uint8_t ucChangedBssIndex);
 void cnmDbdcGuardTimerCallback(IN struct ADAPTER *prAdapter,
-	IN unsigned long plParamPtr);
+	IN uintptr_t plParamPtr);
 void cnmDbdcEventHwSwitchDone(IN struct ADAPTER *prAdapter,
 	IN struct WIFI_EVENT *prEvent);
 u_int8_t cnmDBDCIsReqPeivilegeLock(void);

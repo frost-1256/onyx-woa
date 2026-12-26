@@ -1213,7 +1213,7 @@ bool scnEnableSplitScan(struct ADAPTER *prAdapter, uint8_t ucBssIndex,
 	struct PERF_MONITOR *prPerMonitor;
 	struct BSS_INFO *prBssInfo = NULL;
 	struct AIS_FSM_INFO *prAisFsmInfo;
-	unsigned long ulTrxPacketsDiffTotal = 0;
+	uintptr_t ulTrxPacketsDiffTotal = 0;
 
 	prBssInfo = GET_BSS_INFO_BY_INDEX(prAdapter, ucBssIndex);
 	prPerMonitor = &prAdapter->rPerMonitor;

@@ -256,6 +256,7 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd)
     init_completion(&g->rScanComp);
     init_completion(&g->rHaltComp);
     init_completion(&g->rPendComp);
+    init_completion(&g->rAisChGrntComp);
     init_waitqueue_head(&g->waitq);
     QUEUE_INITIALIZE(&g->rTxQueue);
     QUEUE_INITIALIZE(&g->rCmdQueue);
@@ -303,11 +304,34 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd)
     pAd->InitStage = 30;
     glSetHifInfo(g, 0);
 
-    /* Read chip ID early to verify MMIO connectivity */
+    /* Init chip capabilities & FEM path (same as Linux wlanOnPreAdapterStart) */
+    if (prAdapter->chip_info->asicCapInit)
+        prAdapter->chip_info->asicCapInit(prAdapter);
+    prAdapter->rWifiFemCfg.u2WifiPath = (WLAN_FLAG_2G4_WF0 | WLAN_FLAG_5G_WF0 |
+                                         WLAN_FLAG_2G4_WF1 | WLAN_FLAG_5G_WF1);
+
+    /* Mask WPDMA interrupts in HW before connecting NDIS ISR */
+    writel(0, (uint8_t *)pAd->CsrVa + 0x4204);
+
     {
-        uint32_t chipId = 0;
-        kalDevRegRead(g, 0x00002000, &chipId); /* CONN_TOP_IP_VER / MCU_CFG */
-        onyx_log_printf("INIT: MMIO probe 0x18002000 -> 0x%08x\n", chipId);
+        NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS intrChar;
+        NDIS_STATUS ist;
+        RtlZeroMemory(&intrChar, sizeof(intrChar));
+        intrChar.Header.Type = NDIS_OBJECT_TYPE_MINIPORT_INTERRUPT;
+        intrChar.Header.Revision = NDIS_MINIPORT_INTERRUPT_REVISION_1;
+        intrChar.Header.Size = sizeof(NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS);
+        intrChar.InterruptHandler = OnyxIsr;
+        intrChar.InterruptDpcHandler = OnyxIsrDpc;
+        intrChar.DisableInterruptHandler = OnyxDisableInterruptEx;
+        intrChar.EnableInterruptHandler = OnyxEnableInterruptEx;
+
+        ist = NdisMRegisterInterruptEx(pAd->MiniportHandle, pAd, &intrChar, &pAd->InterruptHandle);
+        if (ist != NDIS_STATUS_SUCCESS) {
+            onyx_log_printf("NDIS: RegisterInterruptEx failed 0x%x\n", ist);
+            pAd->InitStage = -3;
+            pAd->InitError = (ULONG)ist;
+            return STATUS_UNSUCCESSFUL;
+        }
     }
 
     pAd->InitStage = 40;
@@ -325,8 +349,9 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd)
     }
 
     pAd->InitStage = 50;
+    prAdapter->fgIsFwOwn = TRUE;
     onyx_log_printf("INIT: calling wlanAdapterStart() (FW download + NIC init)...\n");
-    rStatus = wlanAdapterStart(prAdapter, prRegInfo, prDriverData->chip_info);
+    rStatus = wlanAdapterStart(prAdapter, prRegInfo, FALSE);
     if (rStatus != WLAN_STATUS_SUCCESS) {
         onyx_log_printf("INIT: wlanAdapterStart FAILED rc=0x%08x\n", rStatus);
         pAd->InitError = rStatus;
@@ -373,7 +398,6 @@ static NDIS_STATUS OnyxInitializeEx(NDIS_HANDLE MiniportAdapterHandle,
     struct ONYX_ADAPTER *pAd;
     NDIS_MINIPORT_ADAPTER_REGISTRATION_ATTRIBUTES regAttr;
     NDIS_MINIPORT_ADAPTER_GENERAL_ATTRIBUTES genAttr;
-    NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS intrChar;
     NET_BUFFER_LIST_POOL_PARAMETERS poolParams;
     PCM_PARTIAL_RESOURCE_LIST resList;
     ULONG memIdx = 0;
@@ -457,25 +481,7 @@ static NDIS_STATUS OnyxInitializeEx(NDIS_HANDLE MiniportAdapterHandle,
         goto fail;
     }
 
-    /* 5. Register NDIS interrupt (before wlanAdapterStart so FW download IRQs work!) */
-    RtlZeroMemory(&intrChar, sizeof(intrChar));
-    intrChar.Header.Type = NDIS_OBJECT_TYPE_MINIPORT_INTERRUPT;
-    intrChar.Header.Revision = NDIS_MINIPORT_INTERRUPT_REVISION_1;
-    intrChar.Header.Size = sizeof(NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS);
-    intrChar.InterruptHandler = OnyxIsr;
-    intrChar.InterruptDpcHandler = OnyxIsrDpc;
-    intrChar.DisableInterruptHandler = OnyxDisableInterruptEx;
-    intrChar.EnableInterruptHandler = OnyxEnableInterruptEx;
-
-    status = NdisMRegisterInterruptEx(MiniportAdapterHandle, pAd, &intrChar, &pAd->InterruptHandle);
-    if (status != NDIS_STATUS_SUCCESS) {
-        onyx_log_printf("NDIS: RegisterInterruptEx failed 0x%x\n", status);
-        pAd->InitStage = -3;
-        pAd->InitError = (ULONG)status;
-        goto fail;
-    }
-
-    /* 6. Start gen4m (download WIFI_RAM_CODE_soc1_0_1a_1.bin + init CONNAC 1.0!) */
+    /* 5. Start gen4m (registers interrupt after HIF init, downloads WIFI_RAM_CODE, starts NIC) */
     ntSt = onyx_start_gen4m(pAd);
     if (!NT_SUCCESS(ntSt)) {
         onyx_log_printf("WARN: gen4m init failed (stage=%d st=0x%08x); keeping adapter alive for `onyxwifi log`!\n",

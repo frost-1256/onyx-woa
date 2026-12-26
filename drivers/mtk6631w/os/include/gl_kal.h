@@ -140,7 +140,7 @@ typedef uint32_t KAL_WAKE_LOCK_T;
 #define KAL_GET_CURRENT_THREAD_NAME()   "mtk_main"
 
 /* Spinlocks & Mutexes */
-#define KAL_SPIN_LOCK_DECLARATION() unsigned long __ulFlags = 0
+#define KAL_SPIN_LOCK_DECLARATION() uintptr_t __ulFlags = 0
 #define KAL_ACQUIRE_SPIN_LOCK(_prAdapter, _rLockCategory) \
     kalAcquireSpinLock((_prAdapter)->prGlueInfo, (_rLockCategory), &__ulFlags)
 #define KAL_RELEASE_SPIN_LOCK(_prAdapter, _rLockCategory) \
@@ -269,8 +269,8 @@ int8_t kalAtoi(uint8_t ch);
 #define TRACE(_expr, ...)               (_expr)
 
 /* KAL Functions */
-void kalAcquireSpinLock(IN struct GLUE_INFO *prGlueInfo, IN enum ENUM_SPIN_LOCK_CATEGORY_E rLockCategory, OUT unsigned long *plFlags);
-void kalReleaseSpinLock(IN struct GLUE_INFO *prGlueInfo, IN enum ENUM_SPIN_LOCK_CATEGORY_E rLockCategory, IN unsigned long ulFlags);
+void kalAcquireSpinLock(IN struct GLUE_INFO *prGlueInfo, IN enum ENUM_SPIN_LOCK_CATEGORY_E rLockCategory, OUT uintptr_t *plFlags);
+void kalReleaseSpinLock(IN struct GLUE_INFO *prGlueInfo, IN enum ENUM_SPIN_LOCK_CATEGORY_E rLockCategory, IN uintptr_t ulFlags);
 void kalAcquireMutex(IN struct GLUE_INFO *prGlueInfo, IN enum ENUM_MUTEX_CATEGORY_E rMutexCategory);
 void kalReleaseMutex(IN struct GLUE_INFO *prGlueInfo, IN enum ENUM_MUTEX_CATEGORY_E rMutexCategory);
 void kalUpdateMACAddress(IN struct GLUE_INFO *prGlueInfo, IN uint8_t *pucMacAddr);
@@ -332,12 +332,12 @@ uint32_t kalGetTxPendingCmdCount(IN struct GLUE_INFO *prGlueInfo);
 void kalClearCommandQueue(IN struct GLUE_INFO *prGlueInfo);
 void kalScanDone(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucBssIndex, IN uint32_t status);
 uint32_t kalRandomNumber(void);
-void kalTimeoutHandler(unsigned long arg);
+void kalTimeoutHandler(uintptr_t arg);
 void kalSetEvent(struct GLUE_INFO *pr);
 void kalSetSerTimeoutEvent(struct GLUE_INFO *pr);
 void kalSetIntEvent(struct GLUE_INFO *pr);
 void kalSetDrvIntEvent(struct GLUE_INFO *pr);
-void kalSetHifIntEvent(struct GLUE_INFO *pr, unsigned long ulBit);
+void kalSetHifIntEvent(struct GLUE_INFO *pr, uintptr_t ulBit);
 void kalSetWmmUpdateEvent(struct GLUE_INFO *pr);
 void kalSetMdCrashEvent(struct GLUE_INFO *pr);
 void kalSetHifDbgEvent(struct GLUE_INFO *pr);
@@ -392,14 +392,14 @@ int32_t kalPerMonEnable(IN struct GLUE_INFO *prGlueInfo);
 int32_t kalPerMonStart(IN struct GLUE_INFO *prGlueInfo);
 int32_t kalPerMonStop(IN struct GLUE_INFO *prGlueInfo);
 int32_t kalPerMonDestroy(IN struct GLUE_INFO *prGlueInfo);
-void kalPerMonHandler(IN struct ADAPTER *prAdapter, unsigned long ulParam);
+void kalPerMonHandler(IN struct ADAPTER *prAdapter, uintptr_t ulParam);
 uint32_t kalPerMonGetInfo(IN struct ADAPTER *prAdapter, IN uint8_t *pucBuf, IN uint32_t u4Max);
 int32_t kalBoostCpu(IN struct ADAPTER *prAdapter, IN uint32_t u4TarPerfLevel, IN uint32_t u4BoostCpuTh);
 int32_t kalCheckTputLoad(IN struct ADAPTER *prAdapter, IN uint32_t u4CurrPerfLevel, IN uint32_t u4TarPerfLevel, IN int32_t i4Pending, IN uint32_t u4Used);
 uint32_t kalGetCpuBoostThreshold(void);
 uint32_t kalGetEmiMetOffset(void);
 void kalSetEmiMetOffset(uint32_t newEmiMetOffset);
-void kalSetRpsMap(IN struct GLUE_INFO *glue, IN unsigned long value);
+void kalSetRpsMap(IN struct GLUE_INFO *glue, IN uintptr_t value);
 void kalSetEmiMpuProtection(phys_addr_t emiPhyBase, bool enable);
 void kalSetDrvEmiMpuProtection(phys_addr_t emiPhyBase, uint32_t offset, uint32_t size);
 int32_t kalSetCpuNumFreq(uint32_t u4CoreNum, uint32_t u4Freq);

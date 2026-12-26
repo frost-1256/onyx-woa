@@ -908,7 +908,7 @@ struct MSDU_TOKEN_ENTRY *halAcquireMsduToken(IN struct ADAPTER *prAdapter,
 	struct MSDU_TOKEN_INFO *prTokenInfo =
 		&prAdapter->prGlueInfo->rHifInfo.rTokenInfo;
 	struct MSDU_TOKEN_ENTRY *prToken;
-	unsigned long flags = 0;
+	uintptr_t flags = 0;
 
 	if (!halGetMsduTokenFreeCnt(prAdapter)) {
 		DBGLOG(HAL, INFO, "No more free MSDU token, Used[%u]\n",
@@ -994,7 +994,7 @@ void halReturnMsduToken(IN struct ADAPTER *prAdapter, uint32_t u4TokenNum)
 	struct MSDU_TOKEN_INFO *prTokenInfo =
 		&prAdapter->prGlueInfo->rHifInfo.rTokenInfo;
 	struct MSDU_TOKEN_ENTRY *prToken;
-	unsigned long flags = 0;
+	uintptr_t flags = 0;
 
 	prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
 
@@ -1113,11 +1113,11 @@ bool halHifSwInfoInit(IN struct ADAPTER *prAdapter)
 
 #if (KERNEL_VERSION(4, 15, 0) <= CFG80211_VERSION_CODE)
 	timer_setup(&prHifInfo->rSerTimer, halHwRecoveryTimeout, 0);
-	prHifInfo->rSerTimerData = (unsigned long)prAdapter->prGlueInfo;
+	prHifInfo->rSerTimerData = (uintptr_t)prAdapter->prGlueInfo;
 #else
 	init_timer(&prHifInfo->rSerTimer);
 	prHifInfo->rSerTimer.function = halHwRecoveryTimeout;
-	prHifInfo->rSerTimer.data = (unsigned long)prAdapter->prGlueInfo;
+	prHifInfo->rSerTimer.data = (uintptr_t)prAdapter->prGlueInfo;
 #endif
 	prHifInfo->rSerTimer.expires =
 		jiffies + HIF_SER_TIMEOUT * HZ / MSEC_PER_SEC;
@@ -2987,7 +2987,7 @@ void halProcessSoftwareInterrupt(IN struct ADAPTER *prAdapter)
 #if KERNEL_VERSION(4, 15, 0) <= LINUX_VERSION_CODE
 void halHwRecoveryTimeout(struct timer_list *timer)
 #else
-void halHwRecoveryTimeout(unsigned long arg)
+void halHwRecoveryTimeout(uintptr_t arg)
 #endif
 {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
@@ -3222,12 +3222,12 @@ void halDeAggRxPktWorker(struct work_struct *work)
 
 }
 
-void halRxTasklet(unsigned long data)
+void halRxTasklet(uintptr_t data)
 {
 
 }
 
-void halTxCompleteTasklet(unsigned long data)
+void halTxCompleteTasklet(uintptr_t data)
 {
 
 }

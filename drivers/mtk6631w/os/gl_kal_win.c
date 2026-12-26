@@ -30,7 +30,7 @@ void onyx_log_printf(const char *fmt, ...)
     size_t len;
     KIRQL irql;
 
-    if (!g_LogInited || !fmt)
+    if (!g_LogInited || !fmt || KeGetCurrentIrql() > DISPATCH_LEVEL)
         return;
 
     va_start(args, fmt);
@@ -255,7 +255,7 @@ static void onyx_timer_dpc(PKDPC dpc, PVOID ctx, PVOID arg1, PVOID arg2)
         t->function(t->data);
 }
 
-void onyx_timer_init(struct timer_list *t, void (*fn)(unsigned long), unsigned long data)
+void onyx_timer_init(struct timer_list *t, void (*fn)(uintptr_t), uintptr_t data)
 {
     KeInitializeTimer(&t->timer);
     KeInitializeDpc(&t->dpc, onyx_timer_dpc, t);
@@ -264,11 +264,11 @@ void onyx_timer_init(struct timer_list *t, void (*fn)(unsigned long), unsigned l
     t->initialized = 1;
 }
 
-int onyx_mod_timer(struct timer_list *t, unsigned long expires_ms)
+int onyx_mod_timer(struct timer_list *t, uintptr_t expires_ms)
 {
     LARGE_INTEGER due;
     uint32_t now = onyx_jiffies_ms();
-    int32_t delta = (int32_t)(expires_ms - now);
+    int32_t delta = (int32_t)((uint32_t)expires_ms - now);
     if (!t->initialized)
         return 0;
     if (delta < 1)
@@ -284,9 +284,9 @@ int onyx_del_timer(struct timer_list *t)
     return KeCancelTimer(&t->timer) ? 1 : 0;
 }
 
-void kalTimeoutHandler(unsigned long arg)
+void kalTimeoutHandler(uintptr_t arg)
 {
-    struct GLUE_INFO *prGlueInfo = (struct GLUE_INFO *)(uintptr_t)arg;
+    struct GLUE_INFO *prGlueInfo = (struct GLUE_INFO *)arg;
     if (!prGlueInfo)
         return;
     set_bit(GLUE_FLAG_TIMEOUT_BIT, &prGlueInfo->ulFlag);
@@ -296,8 +296,8 @@ void kalTimeoutHandler(unsigned long arg)
 void kalOsTimerInitialize(IN struct GLUE_INFO *prGlueInfo, IN void *prTimerHandler)
 {
     onyx_timer_init(&prGlueInfo->tickfn,
-                    prTimerHandler ? (void (*)(unsigned long))prTimerHandler : kalTimeoutHandler,
-                    (unsigned long)(uintptr_t)prGlueInfo);
+                    prTimerHandler ? (void (*)(uintptr_t))prTimerHandler : kalTimeoutHandler,
+                    (uintptr_t)prGlueInfo);
 }
 
 u_int8_t kalSetTimer(IN struct GLUE_INFO *prGlueInfo, IN OS_SYSTIME rInterval)
@@ -319,7 +319,7 @@ u_int8_t kalCancelTimer(IN struct GLUE_INFO *prGlueInfo)
  * ------------------------------------------------------------------------- */
 void kalAcquireSpinLock(IN struct GLUE_INFO *prGlueInfo,
                         IN enum ENUM_SPIN_LOCK_CATEGORY_E rLockCategory,
-                        OUT unsigned long *plFlags)
+                        OUT uintptr_t *plFlags)
 {
     KIRQL irql;
     if (!prGlueInfo || rLockCategory >= SPIN_LOCK_NUM) {
@@ -327,12 +327,12 @@ void kalAcquireSpinLock(IN struct GLUE_INFO *prGlueInfo,
         return;
     }
     KeAcquireSpinLock(&prGlueInfo->rSpinLock[rLockCategory], &irql);
-    if (plFlags) *plFlags = (unsigned long)irql;
+    if (plFlags) *plFlags = (uintptr_t)irql;
 }
 
 void kalReleaseSpinLock(IN struct GLUE_INFO *prGlueInfo,
                         IN enum ENUM_SPIN_LOCK_CATEGORY_E rLockCategory,
-                        IN unsigned long ulFlags)
+                        IN uintptr_t ulFlags)
 {
     if (!prGlueInfo || rLockCategory >= SPIN_LOCK_NUM)
         return;

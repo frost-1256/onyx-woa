@@ -200,8 +200,8 @@ struct GLUE_INFO {
     struct semaphore ioctl_sem;
 
     uint64_t u8Cookie;
-    volatile unsigned long ulFlag;
-    volatile unsigned long ulFlagExt;
+    volatile uintptr_t ulFlag;
+    volatile uintptr_t ulFlagExt;
     uint32_t u4PendFlag;
     uint32_t u4OidCompleteFlag;
     uint32_t u4ReadyFlag;
@@ -342,7 +342,7 @@ struct PACKET_PRIVATE_RX_DATA {
 };
 
 /* Spinlock macros in glue layer */
-#define GLUE_SPIN_LOCK_DECLARATION() unsigned long __ulFlags = 0
+#define GLUE_SPIN_LOCK_DECLARATION() uintptr_t __ulFlags = 0
 #define GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, rLockCategory) \
     do { if ((rLockCategory) < SPIN_LOCK_NUM) \
         spin_lock_irqsave(&(prGlueInfo)->rSpinLock[(rLockCategory)], __ulFlags); \

@@ -253,7 +253,7 @@ void sortAssocReqIE(IN struct ADAPTER *prAdapter,
 		return;
 	}
 	pucBufferInOrder =
-		(uint8_t *) ((unsigned long) prMsduInfoInOrder->prPacket);
+		(uint8_t *) ((uintptr_t) prMsduInfoInOrder->prPacket);
 
 	end = prMsduInfo->u2FrameLength;
 	if (fgIsReAssoc) {
@@ -311,9 +311,9 @@ void sortAssocReqIE(IN struct ADAPTER *prAdapter,
 			"Cannot search all assoc req IE! Don't reorder IE\n");
 	} else {
 		/* copy ordered frame back to prMsduInfo */
-		kalMemCopy((uint8_t *) ((unsigned long)
+		kalMemCopy((uint8_t *) ((uintptr_t)
 			prMsduInfo->prPacket + beginOffset),
-			(uint8_t *) ((unsigned long)
+			(uint8_t *) ((uintptr_t)
 			prMsduInfoInOrder->prPacket),
 			frameLen);
 	}

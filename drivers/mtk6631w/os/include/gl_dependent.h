@@ -259,23 +259,23 @@ static __inline void atomic_add(int i, atomic_t *v) { InterlockedExchangeAdd(&v-
 static __inline void atomic_sub(int i, atomic_t *v) { InterlockedExchangeAdd(&v->counter, -(LONG)i); }
 static __inline int atomic_cmpxchg(atomic_t *v, int oldv, int newv) { return (int)InterlockedCompareExchange(&v->counter, (LONG)newv, (LONG)oldv); }
 
-static __inline void set_bit(unsigned long nr, volatile unsigned long *addr) {
-    InterlockedOr((volatile LONG *)(addr + (nr >> 5)), (LONG)(1UL << (nr & 31U)));
+static __inline void set_bit(uintptr_t nr, volatile uintptr_t *addr) {
+    InterlockedOr64((volatile LONG64 *)(addr + (nr >> 6)), (LONG64)(1ULL << (nr & 63U)));
 }
-static __inline void clear_bit(unsigned long nr, volatile unsigned long *addr) {
-    InterlockedAnd((volatile LONG *)(addr + (nr >> 5)), ~(LONG)(1UL << (nr & 31U)));
+static __inline void clear_bit(uintptr_t nr, volatile uintptr_t *addr) {
+    InterlockedAnd64((volatile LONG64 *)(addr + (nr >> 6)), ~(LONG64)(1ULL << (nr & 63U)));
 }
-static __inline int test_bit(unsigned long nr, const volatile unsigned long *addr) {
-    return (int)((((const volatile LONG *)addr)[nr >> 5] >> (nr & 31U)) & 1L);
+static __inline int test_bit(uintptr_t nr, const volatile uintptr_t *addr) {
+    return (int)((((const volatile LONG64 *)addr)[nr >> 6] >> (nr & 63U)) & 1LL);
 }
-static __inline int test_and_clear_bit(unsigned long nr, volatile unsigned long *addr) {
-    LONG mask = (LONG)(1UL << (nr & 31U));
-    LONG prev = InterlockedAnd((volatile LONG *)(addr + (nr >> 5)), ~mask);
+static __inline int test_and_clear_bit(uintptr_t nr, volatile uintptr_t *addr) {
+    LONG64 mask = (LONG64)(1ULL << (nr & 63U));
+    LONG64 prev = InterlockedAnd64((volatile LONG64 *)(addr + (nr >> 6)), ~mask);
     return (prev & mask) != 0;
 }
-static __inline int test_and_set_bit(unsigned long nr, volatile unsigned long *addr) {
-    LONG mask = (LONG)(1UL << (nr & 31U));
-    LONG prev = InterlockedOr((volatile LONG *)(addr + (nr >> 5)), mask);
+static __inline int test_and_set_bit(uintptr_t nr, volatile uintptr_t *addr) {
+    LONG64 mask = (LONG64)(1ULL << (nr & 63U));
+    LONG64 prev = InterlockedOr64((volatile LONG64 *)(addr + (nr >> 6)), mask);
     return (prev & mask) != 0;
 }
 
@@ -285,7 +285,7 @@ static __inline int test_and_set_bit(unsigned long nr, volatile unsigned long *a
 typedef KSPIN_LOCK spinlock_t;
 #define spin_lock_init(lock) KeInitializeSpinLock(lock)
 #define spin_lock_irqsave(lock, flags) \
-    do { KIRQL __irql; KeAcquireSpinLock((lock), &__irql); (flags) = (unsigned long)__irql; } while (0)
+    do { KIRQL __irql; KeAcquireSpinLock((lock), &__irql); (flags) = (uintptr_t)__irql; } while (0)
 #define spin_unlock_irqrestore(lock, flags) \
     KeReleaseSpinLock((lock), (KIRQL)(flags))
 #define spin_lock_bh(lock) \
@@ -335,7 +335,7 @@ static __inline uint32_t onyx_jiffies_ms(void) {
 }
 #define jiffies              onyx_jiffies_ms()
 #define jiffies_to_msecs(j)  ((uint32_t)(j))
-#define msecs_to_jiffies(m)  ((unsigned long)(m))
+#define msecs_to_jiffies(m)  ((uintptr_t)(m))
 #define sched_clock()        onyx_monotonic_ns()
 #define ktime_get_ns()       onyx_monotonic_ns()
 
@@ -351,22 +351,22 @@ static __inline void get_monotonic_boottime(struct timespec *ts) {
     ts->tv_sec  = (int64_t)(ns / 1000000000ULL);
     ts->tv_nsec = (long)(ns % 1000000000ULL);
 }
-static __inline void rtc_time_to_tm(unsigned long t, struct rtc_time *tm) {
+static __inline void rtc_time_to_tm(uintptr_t t, struct rtc_time *tm) {
     RtlZeroMemory(tm, sizeof(*tm));
-    tm->tm_sec = (int)(t % 60UL);
-    tm->tm_min = (int)((t / 60UL) % 60UL);
-    tm->tm_hour = (int)((t / 3600UL) % 24UL);
+    tm->tm_sec = (int)(t % 60ULL);
+    tm->tm_min = (int)((t / 60ULL) % 60ULL);
+    tm->tm_hour = (int)((t / 3600ULL) % 24ULL);
 }
 static __inline void rtc_time64_to_tm(int64_t t, struct rtc_time *tm) {
-    rtc_time_to_tm((unsigned long)t, tm);
+    rtc_time_to_tm((uintptr_t)t, tm);
 }
 
 struct timer_list {
     KTIMER timer;
     KDPC   dpc;
-    void (*function)(unsigned long);
-    unsigned long data;
-    unsigned long expires;
+    void (*function)(uintptr_t);
+    uintptr_t data;
+    uintptr_t expires;
     uint8_t initialized;
 };
 
@@ -374,8 +374,8 @@ static __inline void init_timer(struct timer_list *t) {
     RtlZeroMemory(t, sizeof(*t));
 }
 
-void onyx_timer_init(struct timer_list *t, void (*fn)(unsigned long), unsigned long data);
-int  onyx_mod_timer(struct timer_list *t, unsigned long expires_ms);
+void onyx_timer_init(struct timer_list *t, void (*fn)(uintptr_t), uintptr_t data);
+int  onyx_mod_timer(struct timer_list *t, uintptr_t expires_ms);
 int  onyx_del_timer(struct timer_list *t);
 #define mod_timer(t, exp)    onyx_mod_timer((t), (exp))
 #define del_timer(t)         onyx_del_timer((t))
@@ -480,7 +480,7 @@ int kal_strtou8(const char *s, unsigned int base, uint8_t *res);
 int kal_strtou16(const char *s, unsigned int base, uint16_t *res);
 int kal_strtou32(const char *s, unsigned int base, uint32_t *res);
 int kal_strtos32(const char *s, unsigned int base, int32_t *res);
-int kal_strtoul(const char *s, unsigned int base, unsigned long *res);
+int kal_strtoul(const char *s, unsigned int base, uintptr_t *res);
 #define kstrtoint       kal_strtoint
 #define kstrtou8        kal_strtou8
 #define kstrtou16       kal_strtou16
@@ -820,8 +820,8 @@ struct delayed_work {
 };
 
 struct tasklet_struct {
-    void (*func)(unsigned long);
-    unsigned long data;
+    void (*func)(uintptr_t);
+    uintptr_t data;
 };
 
 struct task_struct {
@@ -862,8 +862,8 @@ static __inline struct wiphy *priv_to_wiphy(void *priv) {
 #define cancel_delayed_work_sync(w)     do { (void)(w); } while (0)
 
 /* Microsecond/millisecond delays */
-static __inline void udelay(unsigned long us) { KeStallExecutionProcessor((ULONG)us); }
-static __inline void mdelay(unsigned long ms) {
+static __inline void udelay(uintptr_t us) { KeStallExecutionProcessor((ULONG)us); }
+static __inline void mdelay(uintptr_t ms) {
     while (ms--) KeStallExecutionProcessor(1000UL);
 }
 static __inline void msleep(unsigned int ms) {
@@ -875,7 +875,7 @@ static __inline void msleep(unsigned int ms) {
         mdelay(ms);
     }
 }
-static __inline void usleep_range(unsigned long lo, unsigned long hi) {
+static __inline void usleep_range(uintptr_t lo, uintptr_t hi) {
     (void)hi;
     if (lo >= 1000UL && KeGetCurrentIrql() == PASSIVE_LEVEL) {
         msleep((unsigned int)(lo / 1000UL));

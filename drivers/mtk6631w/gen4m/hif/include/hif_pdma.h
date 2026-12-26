@@ -350,7 +350,7 @@ struct RXD_STRUCT {
  *	physical memory Both DMA to / from CPU use the same structure.
  */
 struct RTMP_DMABUF {
-	unsigned long AllocSize;
+	uintptr_t AllocSize;
 	void *AllocVa;		/* TxBuf virtual address */
 	phys_addr_t AllocPa;		/* TxBuf physical address */
 };
@@ -366,7 +366,7 @@ struct RTMP_DMABUF {
  *  failed.
  */
 struct RTMP_DMACB {
-	unsigned long AllocSize;	/* Control block size */
+	uintptr_t AllocSize;	/* Control block size */
 	void *AllocVa;			/* Control block virtual address */
 	phys_addr_t AllocPa;	        /* Control block physical address */
 	void *pPacket;
@@ -595,7 +595,7 @@ void halSetDrvSer(struct ADAPTER *prAdapter);
 #if KERNEL_VERSION(4, 15, 0) <= LINUX_VERSION_CODE
 void halHwRecoveryTimeout(struct timer_list *timer);
 #else
-void halHwRecoveryTimeout(unsigned long arg);
+void halHwRecoveryTimeout(uintptr_t arg);
 #endif
 void halHwRecoveryFromError(IN struct ADAPTER *prAdapter);
 

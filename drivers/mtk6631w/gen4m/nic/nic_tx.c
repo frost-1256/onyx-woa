@@ -5051,7 +5051,7 @@ static uint32_t nicTxDirectStartXmitMain(struct sk_buff
 #if KERNEL_VERSION(4, 15, 0) <= LINUX_VERSION_CODE
 void nicTxDirectTimerCheckSkbQ(struct timer_list *timer)
 #else
-void nicTxDirectTimerCheckSkbQ(unsigned long data)
+void nicTxDirectTimerCheckSkbQ(uintptr_t data)
 #endif
 
 {
@@ -5083,7 +5083,7 @@ void nicTxDirectTimerCheckSkbQ(unsigned long data)
 #if KERNEL_VERSION(4, 15, 0) <= LINUX_VERSION_CODE
 void nicTxDirectTimerCheckHifQ(struct timer_list *timer)
 #else
-void nicTxDirectTimerCheckHifQ(unsigned long data)
+void nicTxDirectTimerCheckHifQ(uintptr_t data)
 #endif
 {
 #if KERNEL_VERSION(4, 15, 0) <= LINUX_VERSION_CODE

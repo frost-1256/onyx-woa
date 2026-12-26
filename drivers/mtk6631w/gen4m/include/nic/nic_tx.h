@@ -2019,8 +2019,8 @@ void nicTxDirectClearAllStaPsQ(IN struct ADAPTER *prAdapter);
 void nicTxDirectTimerCheckSkbQ(struct timer_list *timer);
 void nicTxDirectTimerCheckHifQ(struct timer_list *timer);
 #else
-void nicTxDirectTimerCheckSkbQ(unsigned long data);
-void nicTxDirectTimerCheckHifQ(unsigned long data);
+void nicTxDirectTimerCheckSkbQ(uintptr_t data);
+void nicTxDirectTimerCheckHifQ(uintptr_t data);
 #endif
 
 uint32_t nicTxDirectStartXmit(struct sk_buff *prSkb,

@@ -1372,13 +1372,13 @@ void wlanReleaseCommand(IN struct ADAPTER *prAdapter,
 			IN enum ENUM_TX_RESULT_CODE rTxDoneStatus);
 
 void wlanReleasePendingOid(IN struct ADAPTER *prAdapter,
-			   IN unsigned long ulParamPtr);
+			   IN uintptr_t ulParamPtr);
 
 void wlanReleasePendingCMDbyBssIdx(IN struct ADAPTER *prAdapter,
 				   IN uint8_t ucBssIndex);
 
 void wlanReturnPacketDelaySetupTimeout(IN struct ADAPTER *prAdapter,
-				       IN unsigned long ulParamPtr);
+				       IN uintptr_t ulParamPtr);
 
 void wlanReturnPacket(IN struct ADAPTER *prAdapter, IN void *pvPacket);
 
@@ -1933,7 +1933,7 @@ void wlanTpeFlush(struct GLUE_INFO *prGlueInfo);
 #if KERNEL_VERSION(4, 15, 0) <= LINUX_VERSION_CODE
 void wlanTpeTimeoutHandler(struct timer_list *timer);
 #else
-void wlanTpeTimeoutHandler(unsigned long ulData);
+void wlanTpeTimeoutHandler(uintptr_t ulData);
 #endif
 void wlanTpeInit(struct GLUE_INFO *prGlueInfo);
 void wlanTpeUninit(struct GLUE_INFO *prGlueInfo);

@@ -316,6 +316,8 @@ def transform_file(rel: str, text: str) -> str:
         text,
         flags=re.MULTILINE,
     )
+    # Linux LP64 unsigned long is 64-bit; Windows LLP64 unsigned long is 32-bit!
+    text = re.sub(r'\bunsigned\s+long\b(?!\s+long\b)', 'uintptr_t', text)
     if rel.endswith(".h"):
         text = convert_packed_structs(text)
 

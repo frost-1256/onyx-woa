@@ -343,8 +343,8 @@ static __KAL_INLINE__ void assocBuildReAssocReqFrameCommonIEs(
 		return;
 
 	pucBuffer =
-	    (uint8_t *) ((unsigned long)prMsduInfo->prPacket +
-			 (unsigned long)prMsduInfo->u2FrameLength);
+	    (uint8_t *) ((uintptr_t)prMsduInfo->prPacket +
+			 (uintptr_t)prMsduInfo->u2FrameLength);
 
 	prConnSettings =
 		aisGetConnSettings(prAdapter, prStaRec->ucBssIndex);
@@ -690,8 +690,7 @@ uint32_t assocSendReAssocReqFrame(IN struct ADAPTER *prAdapter,
 	assocComposeReAssocReqFrameHeaderAndFF(prAdapter,
 					       prStaRec,
 					       (uint8_t
-						*) ((unsigned
-						     long)(prMsduInfo->prPacket)
+						*) ((uintptr_t)(prMsduInfo->prPacket)
 						    + MAC_TX_RESERVED_FIELD),
 					       prBssInfo->aucOwnMacAddr,
 					       &u2PayloadLen);
@@ -751,7 +750,7 @@ uint32_t assocSendReAssocReqFrame(IN struct ADAPTER *prAdapter,
 
 		prAssocFrame =
 		    (struct WLAN_ASSOC_REQ_FRAME
-		     *)((unsigned long)(prMsduInfo->prPacket) +
+		     *)((uintptr_t)(prMsduInfo->prPacket) +
 			MAC_TX_RESERVED_FIELD);
 
 		kalUpdateReAssocReqInfo(prAdapter->prGlueInfo,
@@ -767,7 +766,7 @@ uint32_t assocSendReAssocReqFrame(IN struct ADAPTER *prAdapter,
 
 		prAssocFrame =
 		    (struct WLAN_ASSOC_REQ_FRAME
-		     *)((unsigned long)(prMsduInfo->prPacket) +
+		     *)((uintptr_t)(prMsduInfo->prPacket) +
 			MAC_TX_RESERVED_FIELD);
 
 		kalP2PUpdateAssocInfo(prAdapter->prGlueInfo,
@@ -835,8 +834,8 @@ void assocGenerateConnIE(struct ADAPTER *prAdapter,
 	if (!prStaRec)
 		return;
 
-	pucBuffer = (uint8_t *) ((unsigned long)
-				 prMsduInfo->prPacket + (unsigned long)
+	pucBuffer = (uint8_t *) ((uintptr_t)
+				 prMsduInfo->prPacket + (uintptr_t)
 				 prMsduInfo->u2FrameLength);
 	cp = pucBuffer;
 	ucBssIndex = prStaRec->ucBssIndex;
@@ -915,8 +914,8 @@ void assocGenerateRoamReason(struct ADAPTER *prAdapter,
 	if (!prStaRec)
 		return;
 
-	pucBuffer = (uint8_t *) ((unsigned long)
-				 prMsduInfo->prPacket + (unsigned long)
+	pucBuffer = (uint8_t *) ((uintptr_t)
+				 prMsduInfo->prPacket + (uintptr_t)
 				 prMsduInfo->u2FrameLength);
 
 	ucBssIndex = prStaRec->ucBssIndex;
@@ -1411,7 +1410,7 @@ uint32_t assocSendDisAssocFrame(IN struct ADAPTER *prAdapter,
 	/* Compose Header and Fixed Field */
 	assocComposeDisassocFrame(prStaRec,
 				  (uint8_t
-				   *) ((unsigned long)(prMsduInfo->prPacket) +
+				   *) ((uintptr_t)(prMsduInfo->prPacket) +
 				       MAC_TX_RESERVED_FIELD), pucMacAddress,
 				  u2ReasonCode);
 
@@ -1427,7 +1426,7 @@ uint32_t assocSendDisAssocFrame(IN struct ADAPTER *prAdapter,
 
 			prDisassocFrame =
 			    (struct WLAN_DISASSOC_FRAME
-			     *)((unsigned long)(prMsduInfo->prPacket) +
+			     *)((uintptr_t)(prMsduInfo->prPacket) +
 				MAC_TX_RESERVED_FIELD);
 
 			prDisassocFrame->u2FrameCtrl |= MASK_FC_PROTECTED_FRAME;
@@ -1978,8 +1977,8 @@ assocBuildReAssocRespFrameCommonIEs(IN struct ADAPTER *prAdapter,
 
 	prStaRec = cnmGetStaRecByIndex(prAdapter, prMsduInfo->ucStaRecIndex);
 	pucBuffer =
-	    (uint8_t *) ((unsigned long)prMsduInfo->prPacket +
-			 (unsigned long)prMsduInfo->u2FrameLength);
+	    (uint8_t *) ((uintptr_t)prMsduInfo->prPacket +
+			 (uintptr_t)prMsduInfo->u2FrameLength);
 
 	if (prBssInfo->ucAllSupportedRatesLen > ELEM_MAX_LEN_SUP_RATES) {
 		ucSupRatesLen = ELEM_MAX_LEN_SUP_RATES;
@@ -2167,7 +2166,7 @@ uint32_t assocSendReAssocRespFrame(IN struct ADAPTER *prAdapter,
 
 	/* Compose Header and Fixed Field */
 	assocComposeReAssocRespFrameHeaderAndFF(prStaRec,
-			(uint8_t *) ((unsigned long)
+			(uint8_t *) ((uintptr_t)
 			(prMsduInfo->prPacket) + MAC_TX_RESERVED_FIELD),
 			prBssInfo->aucBSSID, prBssInfo->u2CapInfo,
 			&u2PayloadLen);

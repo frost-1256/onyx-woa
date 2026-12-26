@@ -30,6 +30,19 @@ void glGetChipInfo(void **prChipInfo)
         *prChipInfo = (void *)prDriverData->chip_info;
 }
 
+static void onyx_dma_zero(void *va, size_t len)
+{
+    volatile uint64_t *p64 = (volatile uint64_t *)va;
+    volatile uint8_t *p8;
+    while (len >= 8) {
+        *p64++ = 0ULL;
+        len -= 8;
+    }
+    p8 = (volatile uint8_t *)p64;
+    while (len--)
+        *p8++ = 0;
+}
+
 static bool axiAllocRsvMem(uint32_t u4Size, struct HIF_MEM *prMem)
 {
     uint32_t aligned = (u4Size + 63U) & ~63U;
@@ -67,20 +80,20 @@ NTSTATUS onyx_axi_init_resources(struct ONYX_ADAPTER *pAd)
     }
 
     if (pAd->EmiPa.QuadPart && pAd->EmiLen) {
-        pAd->EmiVa = MmMapIoSpace(pAd->EmiPa, pAd->EmiLen, MmNonCached);
+        pAd->EmiVa = MmMapIoSpace(pAd->EmiPa, pAd->EmiLen, MmWriteCombined);
         gConEmiPhyBase = (phys_addr_t)pAd->EmiPa.QuadPart;
         gConEmiPhyBaseFinal = gConEmiPhyBase;
-        gConEmiSizeFinal = (unsigned long)pAd->EmiLen;
+        gConEmiSizeFinal = (uint64_t)pAd->EmiLen;
     }
 
-    pAd->RsvVa = MmMapIoSpace(pAd->RsvPa, pAd->RsvLen, MmNonCached);
+    pAd->RsvVa = MmMapIoSpace(pAd->RsvPa, pAd->RsvLen, MmWriteCombined);
     if (!pAd->RsvVa) {
         onyx_log_printf("AXI: MmMapIoSpace PDMA pool failed\n");
         onyx_axi_free_resources(pAd);
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
-    RtlZeroMemory(pAd->RsvVa, pAd->RsvLen);
+    onyx_dma_zero(pAd->RsvVa, pAd->RsvLen);
     KeMemoryBarrier();
 
     grMem.pucRsvMemBase    = (phys_addr_t)pAd->RsvPa.QuadPart;
@@ -152,7 +165,7 @@ static void axiAllocTxDesc(struct GL_HIF_INFO *prHifInfo,
     prDescRing->AllocVa = grMem.rTxDesc[u4Num].va;
     prDescRing->AllocPa = grMem.rTxDesc[u4Num].pa;
     if (prDescRing->AllocVa)
-        RtlZeroMemory(prDescRing->AllocVa, prDescRing->AllocSize);
+        onyx_dma_zero(prDescRing->AllocVa, prDescRing->AllocSize);
 }
 
 static void axiAllocRxDesc(struct GL_HIF_INFO *prHifInfo,
@@ -162,7 +175,7 @@ static void axiAllocRxDesc(struct GL_HIF_INFO *prHifInfo,
     prDescRing->AllocVa = grMem.rRxDesc[u4Num].va;
     prDescRing->AllocPa = grMem.rRxDesc[u4Num].pa;
     if (prDescRing->AllocVa)
-        RtlZeroMemory(prDescRing->AllocVa, prDescRing->AllocSize);
+        onyx_dma_zero(prDescRing->AllocVa, prDescRing->AllocSize);
 }
 
 static bool axiAllocTxCmdBuf(struct RTMP_DMABUF *prDmaBuf,
@@ -174,7 +187,7 @@ static bool axiAllocTxCmdBuf(struct RTMP_DMABUF *prDmaBuf,
         prDmaBuf->AllocVa   = grMem.rTxCmdBuf[u4Idx].va;
         if (!prDmaBuf->AllocVa)
             return false;
-        RtlZeroMemory(prDmaBuf->AllocVa, prDmaBuf->AllocSize);
+        onyx_dma_zero(prDmaBuf->AllocVa, prDmaBuf->AllocSize);
     }
     return true;
 }
@@ -200,7 +213,7 @@ static void *axiAllocRxBuf(struct GL_HIF_INFO *prHifInfo,
         return NULL;
     }
     if (prDmaBuf->AllocVa)
-        RtlZeroMemory(prDmaBuf->AllocVa, prDmaBuf->AllocSize);
+        onyx_dma_zero(prDmaBuf->AllocVa, prDmaBuf->AllocSize);
     return prDmaBuf->AllocVa;
 }
 
@@ -274,7 +287,7 @@ static void axiDumpRx(struct GL_HIF_INFO *prHifInfo,
 /* -------------------------------------------------------------------------
  * Bus / HIF Registration & Interrupt Handling
  * ------------------------------------------------------------------------- */
-void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie)
+void glSetHifInfo(struct GLUE_INFO *prGlueInfo, uintptr_t ulCookie)
 {
     struct ONYX_ADAPTER *pAd = prGlueInfo->prWinAdapter;
     struct GL_HIF_INFO *prHif = &prGlueInfo->rHifInfo;
