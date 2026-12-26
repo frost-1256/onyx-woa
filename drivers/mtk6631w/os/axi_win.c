@@ -320,8 +320,6 @@ void glSetHifInfo(struct GLUE_INFO *prGlueInfo, uintptr_t ulCookie)
 
     INIT_LIST_HEAD(&prHif->rTxCmdQ);
     INIT_LIST_HEAD(&prHif->rTxDataQ);
-
-    halWpdmaAllocRing(prGlueInfo, true);
 }
 
 void glClearHifInfo(struct GLUE_INFO *prGlueInfo)

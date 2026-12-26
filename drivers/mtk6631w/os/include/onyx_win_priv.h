@@ -81,7 +81,9 @@ void     onyx_axi_dpc(struct ONYX_ADAPTER *pAd);
 
 /* gl_kal_win.c */
 void     onyx_log_init(void);
+void     onyx_persist_log_init(void *emi_va, uint32_t emi_len);
 ULONG    onyx_log_read(char *out, ULONG max_len);
+ULONG    onyx_prev_log_read(char *out, ULONG max_len);
 void     onyx_eapol_enqueue_rx(struct ONYX_ADAPTER *pAd, const uint8_t *eth_frame, uint32_t len);
 BOOLEAN  onyx_eapol_dequeue_rx(struct ONYX_ADAPTER *pAd, ONYX_EAPOL_FRAME *out);
 NTSTATUS onyx_send_raw_eth_frame(struct ONYX_ADAPTER *pAd, const uint8_t *frame, uint32_t len);

@@ -232,7 +232,7 @@ static VOID OnyxEnableInterruptEx(NDIS_HANDLE MiniportInterruptContext)
 /* -------------------------------------------------------------------------
  * gen4m Adapter Startup & Shutdown
  * ------------------------------------------------------------------------- */
-static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd)
+static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
 {
     struct GLUE_INFO *g;
     struct ADAPTER *prAdapter;
@@ -242,130 +242,130 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd)
     NTSTATUS st;
     uint32_t rStatus;
 
-    pAd->InitStage = 10;
-    g = (struct GLUE_INFO *)kalMemAllocWin(sizeof(struct GLUE_INFO), VIR_MEM_TYPE);
-    if (!g) return STATUS_INSUFFICIENT_RESOURCES;
-    pAd->prGlueInfo = g;
-    g->prWinAdapter = pAd;
+    if (!pAd) return STATUS_DEVICE_NOT_READY;
+    if (pAd->Running) return STATUS_SUCCESS;
 
-    for (int i = 0; i < SPIN_LOCK_NUM; i++)
-        spin_lock_init(&g->rSpinLock[i]);
-    for (int i = 0; i < MUTEX_NUM; i++)
-        mutex_init(&g->arMutex[i]);
-    sema_init(&g->ioctl_sem, 1);
-    init_completion(&g->rScanComp);
-    init_completion(&g->rHaltComp);
-    init_completion(&g->rPendComp);
-    init_completion(&g->rAisChGrntComp);
-    init_waitqueue_head(&g->waitq);
-    QUEUE_INITIALIZE(&g->rTxQueue);
-    QUEUE_INITIALIZE(&g->rCmdQueue);
-
-    pAd->NetDev.dev_addr = pAd->NetDev.dev_addr_buf;
-    pAd->NetDev.mtu = ETH_DATA_LEN;
-    pAd->NetDev.ieee80211_ptr = &pAd->Wdev;
-    pAd->NetDev.priv = &pAd->NetDevPriv;
-    pAd->NetDevPriv.prGlueInfo = g;
-    pAd->NetDevPriv.ucBssIdx = 0;
-    pAd->Wdev.netdev = &pAd->NetDev;
-    gprWdev[0] = &pAd->Wdev;
-
-    g->prDevHandler = &pAd->NetDev;
-    g->prDev = &pAd->PlatDev.dev;
-    g->u4InfType = MT_DEV_INF_AXI;
-    g->ePowerState = ParamDeviceStateD0;
-    g->eParamMediaStateIndicated = MEDIA_STATE_DISCONNECTED;
-    g->arNetInterfaceInfo[0].pvNetInterface = &pAd->NetDev;
-    g->arNetInterfaceInfo[0].ucBssIndex = 0;
-
-    pAd->InitStage = 20;
-    prAdapter = (struct ADAPTER *)wlanAdapterCreate(g);
-    if (!prAdapter) {
-        onyx_log_printf("INIT: wlanAdapterCreate failed\n");
-        return STATUS_INSUFFICIENT_RESOURCES;
-    }
-    g->prAdapter = prAdapter;
-    prAdapter->chip_info = prDriverData->chip_info;
-
-    /* Default WPA info: disabled/open */
-    g->rWpaInfo[0].u4WpaVersion     = IW_AUTH_WPA_VERSION_DISABLED;
-    g->rWpaInfo[0].u4AuthAlg        = IW_AUTH_ALG_OPEN_SYSTEM;
-    g->rWpaInfo[0].u4CipherGroup    = IW_AUTH_CIPHER_NONE;
-    g->rWpaInfo[0].u4CipherPairwise = IW_AUTH_CIPHER_NONE;
-
-    /* Default REG_INFO */
-    prRegInfo = &g->rRegInfo;
-    prRegInfo->u4StartFreq    = 2412000;
-    prRegInfo->u4PowerMode    = CFG_INIT_POWER_SAVE_PROF;
-    prRegInfo->u4SdBlockSize  = 512;
-    prRegInfo->u4SdBusWidth   = 4;
-    prRegInfo->u4SdClockRate  = 50000000;
-
-    pAd->InitStage = 30;
-    glSetHifInfo(g, 0);
-
-    /* Init chip capabilities & FEM path (same as Linux wlanOnPreAdapterStart) */
-    if (prAdapter->chip_info->asicCapInit)
-        prAdapter->chip_info->asicCapInit(prAdapter);
-    prAdapter->rWifiFemCfg.u2WifiPath = (WLAN_FLAG_2G4_WF0 | WLAN_FLAG_5G_WF0 |
-                                         WLAN_FLAG_2G4_WF1 | WLAN_FLAG_5G_WF1);
-
-    /* Mask WPDMA interrupts in HW before connecting NDIS ISR */
-    writel(0, (uint8_t *)pAd->CsrVa + 0x4204);
-
-    {
-        NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS intrChar;
-        NDIS_STATUS ist;
-        RtlZeroMemory(&intrChar, sizeof(intrChar));
-        intrChar.Header.Type = NDIS_OBJECT_TYPE_MINIPORT_INTERRUPT;
-        intrChar.Header.Revision = NDIS_MINIPORT_INTERRUPT_REVISION_1;
-        intrChar.Header.Size = sizeof(NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS);
-        intrChar.InterruptHandler = OnyxIsr;
-        intrChar.InterruptDpcHandler = OnyxIsrDpc;
-        intrChar.DisableInterruptHandler = OnyxDisableInterruptEx;
-        intrChar.EnableInterruptHandler = OnyxEnableInterruptEx;
-
-        ist = NdisMRegisterInterruptEx(pAd->MiniportHandle, pAd, &intrChar, &pAd->InterruptHandle);
-        if (ist != NDIS_STATUS_SUCCESS) {
-            onyx_log_printf("NDIS: RegisterInterruptEx failed 0x%x\n", ist);
-            pAd->InitStage = -3;
-            pAd->InitError = (ULONG)ist;
-            return STATUS_UNSUCCESSFUL;
+    /* Stage 1: MMIO probe + GLUE_INFO + wlanAdapterCreate + glSetHifInfo + asicCapInit */
+    if (!pAd->prGlueInfo) {
+        pAd->InitStage = 10;
+        onyx_log_printf("STAGE 10: probing CSR MMIO (0x18007000/0x18002000)...\n");
+        {
+            uint32_t lpctl = readl((uint8_t *)pAd->CsrVa + 0x7000);
+            uint32_t topid = readl((uint8_t *)pAd->CsrVa + 0x2000);
+            onyx_log_printf("STAGE 10: LPCTL=0x%08x TOP=0x%08x\n", lpctl, topid);
         }
+
+        g = (struct GLUE_INFO *)kalMemAllocWin(sizeof(struct GLUE_INFO), VIR_MEM_TYPE);
+        if (!g) return STATUS_INSUFFICIENT_RESOURCES;
+        pAd->prGlueInfo = g;
+        g->prWinAdapter = pAd;
+
+        for (int i = 0; i < SPIN_LOCK_NUM; i++)
+            spin_lock_init(&g->rSpinLock[i]);
+        for (int i = 0; i < MUTEX_NUM; i++)
+            mutex_init(&g->arMutex[i]);
+        sema_init(&g->ioctl_sem, 1);
+        init_completion(&g->rScanComp);
+        init_completion(&g->rHaltComp);
+        init_completion(&g->rPendComp);
+        init_completion(&g->rAisChGrntComp);
+        init_waitqueue_head(&g->waitq);
+        QUEUE_INITIALIZE(&g->rTxQueue);
+        QUEUE_INITIALIZE(&g->rCmdQueue);
+
+        pAd->NetDev.dev_addr = pAd->NetDev.dev_addr_buf;
+        pAd->NetDev.mtu = ETH_DATA_LEN;
+        pAd->NetDev.ieee80211_ptr = &pAd->Wdev;
+        pAd->NetDev.priv = &pAd->NetDevPriv;
+        pAd->NetDevPriv.prGlueInfo = g;
+        pAd->NetDevPriv.ucBssIdx = 0;
+        pAd->Wdev.netdev = &pAd->NetDev;
+        gprWdev[0] = &pAd->Wdev;
+
+        g->prDevHandler = &pAd->NetDev;
+        g->prDev = &pAd->PlatDev.dev;
+        g->u4InfType = MT_DEV_INF_AXI;
+        g->ePowerState = ParamDeviceStateD0;
+        g->eParamMediaStateIndicated = MEDIA_STATE_DISCONNECTED;
+        g->arNetInterfaceInfo[0].pvNetInterface = &pAd->NetDev;
+        g->arNetInterfaceInfo[0].ucBssIndex = 0;
+
+        pAd->InitStage = 20;
+        onyx_log_printf("STAGE 20: wlanAdapterCreate...\n");
+        prAdapter = (struct ADAPTER *)wlanAdapterCreate(g);
+        if (!prAdapter) {
+            onyx_log_printf("INIT: wlanAdapterCreate failed\n");
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+        g->prAdapter = prAdapter;
+        prAdapter->chip_info = prDriverData->chip_info;
+
+        g->rWpaInfo[0].u4WpaVersion     = IW_AUTH_WPA_VERSION_DISABLED;
+        g->rWpaInfo[0].u4AuthAlg        = IW_AUTH_ALG_OPEN_SYSTEM;
+        g->rWpaInfo[0].u4CipherGroup    = IW_AUTH_CIPHER_NONE;
+        g->rWpaInfo[0].u4CipherPairwise = IW_AUTH_CIPHER_NONE;
+
+        prRegInfo = &g->rRegInfo;
+        prRegInfo->u4StartFreq    = 2412000;
+        prRegInfo->u4PowerMode    = CFG_INIT_POWER_SAVE_PROF;
+        prRegInfo->u4SdBlockSize  = 512;
+        prRegInfo->u4SdBusWidth   = 4;
+        prRegInfo->u4SdClockRate  = 50000000;
+
+        pAd->InitStage = 30;
+        onyx_log_printf("STAGE 30: glSetHifInfo + asicCapInit...\n");
+        glSetHifInfo(g, 0);
+        if (prAdapter->chip_info->asicCapInit)
+            prAdapter->chip_info->asicCapInit(prAdapter);
+        prAdapter->rWifiFemCfg.u2WifiPath = (WLAN_FLAG_2G4_WF0 | WLAN_FLAG_5G_WF0 |
+                                             WLAN_FLAG_2G4_WF1 | WLAN_FLAG_5G_WF1);
+        for (int i = 0; i < DBG_MODULE_NUM; i++)
+            aucDebugModule[i] = DBG_CLASS_ERROR | DBG_CLASS_WARN | DBG_CLASS_STATE;
+        onyx_log_printf("STAGE 30: DONE!\n");
     }
 
-    pAd->InitStage = 40;
-    for (int i = 0; i < DBG_MODULE_NUM; i++)
-        aucDebugModule[i] = DBG_CLASS_ERROR | DBG_CLASS_WARN | DBG_CLASS_STATE;
+    if (maxStage <= 1)
+        return STATUS_SUCCESS;
 
-    /* Start main_thread before wlanAdapterStart so FW events/timers can run if needed */
-    kalSetHalted(FALSE);
-    InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
-    st = PsCreateSystemThread(&g->hMainThread, THREAD_ALL_ACCESS, &oa, NULL, NULL,
-                              onyx_main_thread, g);
-    if (!NT_SUCCESS(st)) {
-        onyx_log_printf("INIT: PsCreateSystemThread failed 0x%08x\n", (unsigned)st);
-        return st;
+    g = pAd->prGlueInfo;
+    prAdapter = g->prAdapter;
+    prRegInfo = &g->rRegInfo;
+
+    /* Stage 2: Start main_thread */
+    if (!g->hMainThread) {
+        pAd->InitStage = 40;
+        onyx_log_printf("STAGE 40: PsCreateSystemThread(onyx_main_thread)...\n");
+        kalSetHalted(FALSE);
+        InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+        st = PsCreateSystemThread(&g->hMainThread, THREAD_ALL_ACCESS, &oa, NULL, NULL,
+                                  onyx_main_thread, g);
+        if (!NT_SUCCESS(st)) {
+            onyx_log_printf("INIT: PsCreateSystemThread failed 0x%08x\n", (unsigned)st);
+            return st;
+        }
+        onyx_log_printf("STAGE 40: DONE!\n");
     }
 
+    if (maxStage <= 2)
+        return STATUS_SUCCESS;
+
+    /* Stage 3: Full wlanAdapterStart (DRV_OWN + WPDMA init + FW download + NIC ready) */
     pAd->InitStage = 50;
     prAdapter->fgIsFwOwn = TRUE;
-    onyx_log_printf("INIT: calling wlanAdapterStart() (FW download + NIC init)...\n");
+    onyx_log_printf("STAGE 50: calling wlanAdapterStart() (FW download + NIC init)...\n");
     rStatus = wlanAdapterStart(prAdapter, prRegInfo, FALSE);
     if (rStatus != WLAN_STATUS_SUCCESS) {
-        onyx_log_printf("INIT: wlanAdapterStart FAILED rc=0x%08x\n", rStatus);
+        onyx_log_printf("STAGE 50: wlanAdapterStart FAILED rc=0x%08x\n", rStatus);
         pAd->InitError = rStatus;
         return STATUS_DEVICE_NOT_READY;
     }
 
     pAd->FwLoaded = 1;
     pAd->InitStage = 70;
-    onyx_log_printf("INIT: wlanAdapterStart SUCCESS! ChipID=0x%04x\n", prAdapter->chip_info->chip_id);
+    onyx_log_printf("STAGE 70: wlanAdapterStart SUCCESS! ChipID=0x%04x\n", prAdapter->chip_info->chip_id);
 
-    /* Send regulatory domain info to firmware */
     rlmDomainSendInfoToFirmware(prAdapter);
 
-    /* Query MAC address from FW/default */
     {
         uint8_t mac[6] = { 0 };
         uint32_t qlen = 0;
@@ -376,7 +376,7 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd)
             kalRetrieveNetworkAddress(g, mac);
             kalUpdateMACAddress(g, mac);
         }
-        onyx_log_printf("INIT: MAC=%02x:%02x:%02x:%02x:%02x:%02x\n",
+        onyx_log_printf("STAGE 100: MAC=%02x:%02x:%02x:%02x:%02x:%02x\n",
                         pAd->MacAddr[0], pAd->MacAddr[1], pAd->MacAddr[2],
                         pAd->MacAddr[3], pAd->MacAddr[4], pAd->MacAddr[5]);
     }
@@ -398,6 +398,7 @@ static NDIS_STATUS OnyxInitializeEx(NDIS_HANDLE MiniportAdapterHandle,
     struct ONYX_ADAPTER *pAd;
     NDIS_MINIPORT_ADAPTER_REGISTRATION_ATTRIBUTES regAttr;
     NDIS_MINIPORT_ADAPTER_GENERAL_ATTRIBUTES genAttr;
+    NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS intrChar;
     NET_BUFFER_LIST_POOL_PARAMETERS poolParams;
     PCM_PARTIAL_RESOURCE_LIST resList;
     ULONG memIdx = 0;
@@ -458,7 +459,7 @@ static NDIS_STATUS OnyxInitializeEx(NDIS_HANDLE MiniportAdapterHandle,
         }
     }
 
-    /* 3. Map MMIO/EMI/PDMA pool */
+    /* 3. Map MMIO/EMI/PDMA pool + init persistent crash log in EMI DRAM */
     ntSt = onyx_axi_init_resources(pAd);
     if (!NT_SUCCESS(ntSt)) {
         pAd->InitStage = -2;
@@ -466,6 +467,7 @@ static NDIS_STATUS OnyxInitializeEx(NDIS_HANDLE MiniportAdapterHandle,
         status = NDIS_STATUS_RESOURCES;
         goto fail;
     }
+    onyx_persist_log_init(pAd->EmiVa, pAd->EmiLen);
 
     /* 4. Allocate RX NET_BUFFER_LIST pool */
     RtlZeroMemory(&poolParams, sizeof(poolParams));
@@ -481,14 +483,28 @@ static NDIS_STATUS OnyxInitializeEx(NDIS_HANDLE MiniportAdapterHandle,
         goto fail;
     }
 
-    /* 5. Start gen4m (registers interrupt after HIF init, downloads WIFI_RAM_CODE, starts NIC) */
-    ntSt = onyx_start_gen4m(pAd);
-    if (!NT_SUCCESS(ntSt)) {
-        onyx_log_printf("WARN: gen4m init failed (stage=%d st=0x%08x); keeping adapter alive for `onyxwifi log`!\n",
-                        pAd->InitStage, (unsigned)ntSt);
-        /* Keep NDIS adapter initialized in disconnected state so user can run `onyxwifi status` & `onyxwifi log`! */
-        pAd->InitError = (ULONG)ntSt;
+    /* 5. Register NDIS interrupt (OnyxIsr safely returns FALSE until gen4m starts) */
+    onyx_log_printf("NDIS: registering interrupt...\n");
+    RtlZeroMemory(&intrChar, sizeof(intrChar));
+    intrChar.Header.Type = NDIS_OBJECT_TYPE_MINIPORT_INTERRUPT;
+    intrChar.Header.Revision = NDIS_MINIPORT_INTERRUPT_REVISION_1;
+    intrChar.Header.Size = sizeof(NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS);
+    intrChar.InterruptHandler = OnyxIsr;
+    intrChar.InterruptDpcHandler = OnyxIsrDpc;
+    intrChar.DisableInterruptHandler = OnyxDisableInterruptEx;
+    intrChar.EnableInterruptHandler = OnyxEnableInterruptEx;
+
+    status = NdisMRegisterInterruptEx(MiniportAdapterHandle, pAd, &intrChar, &pAd->InterruptHandle);
+    if (status != NDIS_STATUS_SUCCESS) {
+        onyx_log_printf("NDIS: RegisterInterruptEx failed 0x%x\n", status);
+        pAd->InitStage = -3;
+        pAd->InitError = (ULONG)status;
+        goto fail;
     }
+
+    /* Defer gen4m startup to IOCTL_ONYX_WIFI_START (`onyxwifi start`) so boot NEVER BSOD-loops! */
+    pAd->InitStage = 5;
+    onyx_log_printf("NDIS: InitializeEx complete (stage=5; run `onyxwifi start` to bring up MT6631)\n");
 
     /* 7. Set NDIS General Attributes */
     RtlZeroMemory(&genAttr, sizeof(genAttr));
@@ -928,6 +944,15 @@ static NTSTATUS OnyxDeviceIoControl(PDEVICE_OBJECT DevObj, PIRP Irp)
     case IOCTL_ONYX_WIFI_SET_LINK: {
         if (inLen < sizeof(ULONG) || !pAd) { st = STATUS_INVALID_PARAMETER; break; }
         onyx_ndis_indicate_link(pAd, (*(const ULONG *)buf) ? TRUE : FALSE);
+        break;
+    }
+    case IOCTL_ONYX_WIFI_START: {
+        ULONG maxStage = (inLen >= sizeof(ULONG)) ? (*(const ULONG *)buf) : 3U;
+        st = onyx_start_gen4m(pAd, maxStage);
+        break;
+    }
+    case IOCTL_ONYX_WIFI_PREV_LOG: {
+        written = onyx_prev_log_read((char *)buf, outLen);
         break;
     }
     default:

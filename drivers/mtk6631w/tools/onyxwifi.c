@@ -528,7 +528,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        printf("Usage: onyxwifi <status|log|scan|connect <SSID> [PSK]|disconnect>\n");
+        printf("Usage: onyxwifi <status|log|prevlog|start [1|2|3]|scan|connect <SSID> [PSK]|disconnect>\n");
         return 0;
     }
     HANDLE h = open_dev();
@@ -537,6 +537,29 @@ int main(int argc, char **argv)
     int rc = 0;
     if (strcmp(argv[1], "status") == 0) rc = do_status(h);
     else if (strcmp(argv[1], "log") == 0) rc = do_log(h);
+    else if (strcmp(argv[1], "prevlog") == 0) {
+        static char buf[16384];
+        DWORD br = 0;
+        if (!DeviceIoControl(h, IOCTL_ONYX_WIFI_PREV_LOG, NULL, 0, buf, sizeof(buf) - 1, &br, NULL)) {
+            fprintf(stderr, "IOCTL_ONYX_WIFI_PREV_LOG failed (err=%lu)\n", GetLastError());
+            rc = 1;
+        } else if (br == 0) {
+            printf("(no previous boot log in EMI DRAM)\n");
+        } else {
+            buf[br] = '\0';
+            fwrite(buf, 1, br, stdout);
+        }
+    } else if (strcmp(argv[1], "start") == 0) {
+        ULONG stage = (argc >= 3) ? (ULONG)atoi(argv[2]) : 3U;
+        DWORD br = 0;
+        printf("Starting MT6631 gen4m (maxStage=%lu)...\n", stage);
+        if (!DeviceIoControl(h, IOCTL_ONYX_WIFI_START, &stage, sizeof(stage), NULL, 0, &br, NULL)) {
+            fprintf(stderr, "IOCTL_ONYX_WIFI_START failed (err=%lu)\n", GetLastError());
+            rc = 1;
+        } else {
+            printf("Stage %lu OK!\n", stage);
+        }
+    }
     else if (strcmp(argv[1], "scan") == 0) rc = do_scan(h, NULL);
     else if (strcmp(argv[1], "connect") == 0 && argc >= 3)
         rc = do_connect(h, argv[2], (argc >= 4) ? argv[3] : NULL);

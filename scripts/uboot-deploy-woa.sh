@@ -107,7 +107,7 @@ if [ "$UPDATE_WIFI" -eq 1 ] && [ -d "$WIFI_DIR" ]; then
   TMP_WBAT=$(mktemp)
   cat <<'EOF' | sed 's/$/\r/' > "$TMP_WBAT"
 @echo off
-setlocal
+setlocal enabledelayedexpansion
 echo === Onyx MT6631 Wi-Fi Driver Installer ===
 if exist S:\woa\wifi\mtk6631w-test.cer (
   certutil -addstore Root S:\woa\wifi\mtk6631w-test.cer
@@ -116,6 +116,13 @@ if exist S:\woa\wifi\mtk6631w-test.cer (
 copy /Y S:\woa\wifi\onyxwifi.exe C:\Windows\System32\onyxwifi.exe
 if exist S:\woa\fw\WIFI_RAM_CODE_soc1_0_1a_1.bin (
   copy /Y S:\woa\fw\WIFI_RAM_CODE_soc1_0_1a_1.bin C:\Windows\System32\drivers\WIFI_RAM_CODE_soc1_0_1a_1.bin
+)
+set LAST_OEM=
+for /f "tokens=1,* delims=:" %%A in ('pnputil /enum-drivers') do (
+  echo(%%B | findstr /i "oem" >nul && set "LAST_OEM=%%B"
+  echo(%%B | findstr /i "mtk6631w.inf" >nul && (
+    for /f "tokens=1" %%C in ("!LAST_OEM!") do pnputil /delete-driver %%C /uninstall /force
+  )
 )
 pnputil /add-driver S:\woa\wifi\mtk6631w.inf /install
 pnputil /scan-devices
@@ -128,10 +135,41 @@ echo === Last Log ===
 onyxwifi log
 EOF
   deploy_file "$TMP_WBAT" "/w.bat"
+  cat <<'EOF' | sed 's/$/\r/' > "$TMP_WBAT"
+@echo off
+setlocal enabledelayedexpansion
+echo === Removing old mtk6631w driver ===
+set LAST_OEM=
+for /f "tokens=1,* delims=:" %%A in ('pnputil /enum-drivers') do (
+  echo(%%B | findstr /i "oem" >nul && set "LAST_OEM=%%B"
+  echo(%%B | findstr /i "mtk6631w.inf" >nul && (
+    for /f "tokens=1" %%C in ("!LAST_OEM!") do (
+      echo Deleting %%C ...
+      pnputil /delete-driver %%C /uninstall /force
+    )
+  )
+)
+sc delete mtk6631w 2>nul
+if exist S:\woa\wifi\mtk6631w-test.cer (
+  certutil -addstore Root S:\woa\wifi\mtk6631w-test.cer
+  certutil -addstore TrustedPublisher S:\woa\wifi\mtk6631w-test.cer
+)
+copy /Y S:\woa\wifi\onyxwifi.exe C:\Windows\System32\onyxwifi.exe
+if exist S:\woa\fw\WIFI_RAM_CODE_soc1_0_1a_1.bin (
+  copy /Y S:\woa\fw\WIFI_RAM_CODE_soc1_0_1a_1.bin C:\Windows\System32\drivers\WIFI_RAM_CODE_soc1_0_1a_1.bin
+)
+echo.
+echo === CLEANED! Tap [KB] -> [RST] to return to U-Boot fastboot ===
+EOF
+  deploy_file "$TMP_WBAT" "/u.bat"
   printf '@onyxwifi scan\r\n' > "$TMP_WBAT"
   deploy_file "$TMP_WBAT" "/s.bat"
   printf '@onyxwifi status\r\n@echo.\r\n@onyxwifi log\r\n' > "$TMP_WBAT"
   deploy_file "$TMP_WBAT" "/l.bat"
+  printf '@onyxwifi start 1\r\n@onyxwifi start 2\r\n@onyxwifi start 3\r\n@onyxwifi status\r\n@onyxwifi log\r\n' > "$TMP_WBAT"
+  deploy_file "$TMP_WBAT" "/g.bat"
+  printf '@onyxwifi prevlog\r\n' > "$TMP_WBAT"
+  deploy_file "$TMP_WBAT" "/p.bat"
   rm -f "$TMP_WBAT"
   "$FB" oem run:"fatls mmc 1:1 /woa/wifi"
 fi

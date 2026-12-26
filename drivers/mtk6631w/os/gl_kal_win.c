@@ -4,13 +4,29 @@
 #include "onyx_win_priv.h"
 
 /* -------------------------------------------------------------------------
- * 64 KiB Circular Debug Log Buffer (readable via `onyxwifi log`)
+ * 64 KiB Circular Debug Log Buffer + 16 KiB Persistent Crash Log in EMI DRAM
  * ------------------------------------------------------------------------- */
+#define ONYX_PERSIST_MAGIC   0x4F4E5958U /* "ONYX" */
+#define ONYX_PERSIST_OFFSET  0x003FC000U /* top 16 KiB of 4 MiB EMI (0xB33FC000) */
+#define ONYX_PERSIST_DATA_SZ (16384U - 16U)
+
+struct ONYX_PERSIST_LOG {
+    volatile uint32_t magic;
+    volatile uint32_t head;
+    volatile uint32_t len;
+    volatile uint32_t boot_seq;
+    volatile char     data[ONYX_PERSIST_DATA_SZ];
+};
+
 static KSPIN_LOCK g_LogLock;
 static BOOLEAN    g_LogInited = FALSE;
 static char       g_LogBuf[ONYX_LOG_BUF_SIZE];
 static ULONG      g_LogHead = 0;
 static ULONG      g_LogLen  = 0;
+
+static struct ONYX_PERSIST_LOG *g_PersistLog = NULL;
+static char       g_PrevLogBuf[ONYX_PERSIST_DATA_SZ];
+static ULONG      g_PrevLogLen = 0;
 
 void onyx_log_init(void)
 {
@@ -20,6 +36,44 @@ void onyx_log_init(void)
         g_LogLen = 0;
         g_LogInited = TRUE;
     }
+}
+
+void onyx_persist_log_init(void *emi_va, uint32_t emi_len)
+{
+    struct ONYX_PERSIST_LOG *p;
+    uint32_t prev_seq = 0;
+    KIRQL irql;
+
+    if (!emi_va || emi_len < ONYX_PERSIST_OFFSET + sizeof(struct ONYX_PERSIST_LOG))
+        return;
+
+    p = (struct ONYX_PERSIST_LOG *)((uint8_t *)emi_va + ONYX_PERSIST_OFFSET);
+    KeAcquireSpinLock(&g_LogLock, &irql);
+    if (p->magic == ONYX_PERSIST_MAGIC && p->len > 0 && p->len <= ONYX_PERSIST_DATA_SZ) {
+        uint32_t count = p->len;
+        uint32_t head  = p->head % ONYX_PERSIST_DATA_SZ;
+        uint32_t start = (head + ONYX_PERSIST_DATA_SZ - count) % ONYX_PERSIST_DATA_SZ;
+        for (uint32_t i = 0; i < count; i++)
+            g_PrevLogBuf[i] = p->data[(start + i) % ONYX_PERSIST_DATA_SZ];
+        g_PrevLogLen = count;
+        prev_seq = p->boot_seq;
+    }
+    p->magic = ONYX_PERSIST_MAGIC;
+    p->head = 0;
+    p->len = 0;
+    p->boot_seq = prev_seq + 1U;
+    g_PersistLog = p;
+    /* Copy any early boot log lines already in g_LogBuf */
+    {
+        ULONG start = (g_LogHead + ONYX_LOG_BUF_SIZE - g_LogLen) % ONYX_LOG_BUF_SIZE;
+        for (ULONG i = 0; i < g_LogLen; i++) {
+            p->data[p->head] = g_LogBuf[(start + i) % ONYX_LOG_BUF_SIZE];
+            p->head = (p->head + 1U) % ONYX_PERSIST_DATA_SZ;
+            if (p->len < ONYX_PERSIST_DATA_SZ) p->len++;
+        }
+    }
+    KeMemoryBarrier();
+    KeReleaseSpinLock(&g_LogLock, irql);
 }
 
 void onyx_log_printf(const char *fmt, ...)
@@ -47,7 +101,15 @@ void onyx_log_printf(const char *fmt, ...)
         g_LogHead = (g_LogHead + 1U) % ONYX_LOG_BUF_SIZE;
         if (g_LogLen < ONYX_LOG_BUF_SIZE)
             g_LogLen++;
+        if (g_PersistLog) {
+            g_PersistLog->data[g_PersistLog->head] = line[i];
+            g_PersistLog->head = (g_PersistLog->head + 1U) % ONYX_PERSIST_DATA_SZ;
+            if (g_PersistLog->len < ONYX_PERSIST_DATA_SZ)
+                g_PersistLog->len++;
+        }
     }
+    if (g_PersistLog)
+        KeMemoryBarrier();
     KeReleaseSpinLock(&g_LogLock, irql);
 }
 
@@ -66,6 +128,16 @@ ULONG onyx_log_read(char *out, ULONG max_len)
         out[i] = g_LogBuf[(start + i) % ONYX_LOG_BUF_SIZE];
     }
     KeReleaseSpinLock(&g_LogLock, irql);
+    return count;
+}
+
+ULONG onyx_prev_log_read(char *out, ULONG max_len)
+{
+    ULONG count;
+    if (!out || max_len == 0 || g_PrevLogLen == 0)
+        return 0;
+    count = (g_PrevLogLen < max_len) ? g_PrevLogLen : max_len;
+    RtlCopyMemory(out, g_PrevLogBuf + (g_PrevLogLen - count), count);
     return count;
 }
 
