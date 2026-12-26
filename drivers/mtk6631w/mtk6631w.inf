@@ -11,9 +11,9 @@ DriverVer   = 12/27/2026,1.0.0.0
 PnpLockdown = 1
 
 [Manufacturer]
-%MfgName% = OnyxMfg, NTARM64
+%MfgName% = OnyxMfg, NTARM64.10.0...16299
 
-[OnyxMfg.NTARM64]
+[OnyxMfg.NTARM64.10.0...16299]
 %DeviceDesc% = MTK6631W.ndi, ACPI\MTK6631
 
 [MTK6631W.ndi]
