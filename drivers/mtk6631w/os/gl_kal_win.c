@@ -76,6 +76,16 @@ void onyx_persist_log_init(void *emi_va, uint32_t emi_len)
     KeReleaseSpinLock(&g_LogLock, irql);
 }
 
+void onyx_persist_log_uninit(void)
+{
+    KIRQL irql;
+    if (!g_LogInited)
+        return;
+    KeAcquireSpinLock(&g_LogLock, &irql);
+    g_PersistLog = NULL;
+    KeReleaseSpinLock(&g_LogLock, irql);
+}
+
 void onyx_log_printf(const char *fmt, ...)
 {
     char line[256];

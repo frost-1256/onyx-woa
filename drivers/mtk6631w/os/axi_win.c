@@ -149,6 +149,7 @@ NTSTATUS onyx_axi_init_resources(struct ONYX_ADAPTER *pAd)
 
 void onyx_axi_free_resources(struct ONYX_ADAPTER *pAd)
 {
+    onyx_persist_log_uninit();
     if (pAd->RsvVa) { MmUnmapIoSpace(pAd->RsvVa, pAd->RsvLen); pAd->RsvVa = NULL; }
     if (pAd->EmiVa) { MmUnmapIoSpace(pAd->EmiVa, pAd->EmiLen); pAd->EmiVa = NULL; }
     if (pAd->CsrVa) { MmUnmapIoSpace(pAd->CsrVa, pAd->CsrLen); pAd->CsrVa = NULL; }
