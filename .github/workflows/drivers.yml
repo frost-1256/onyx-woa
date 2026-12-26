@@ -37,13 +37,13 @@ jobs:
       - name: Build onyxwifi.exe (ARM64)
         uses: ilammy/msvc-dev-cmd@v1
         with:
-          arch: arm64
+          arch: amd64_arm64
 
       - name: Compile onyxwifi.exe
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force pkg\mtk6631w | Out-Null
-          cl /nologo /W3 /O2 /I drivers\mtk6631w\os\include drivers\mtk6631w\tools\onyxwifi.c /Fe:pkg\mtk6631w\onyxwifi.exe
+          cl /nologo /W3 /O2 /MT /I drivers\mtk6631w\os\include drivers\mtk6631w\tools\onyxwifi.c /Fe:pkg\mtk6631w\onyxwifi.exe
           if ($LASTEXITCODE -ne 0) { throw "onyxwifi build failed" }
 
       - name: Package and Test-Sign
