@@ -118,6 +118,8 @@ if exist S:\woa\fw\WIFI_RAM_CODE_soc1_0_1a_1.bin (
   copy /Y S:\woa\fw\WIFI_RAM_CODE_soc1_0_1a_1.bin C:\Windows\System32\drivers\WIFI_RAM_CODE_soc1_0_1a_1.bin
 )
 pnputil /add-driver S:\woa\wifi\mtk6631w.inf /install
+pnputil /scan-devices
+timeout /t 2 >nul
 echo.
 echo === Status ===
 onyxwifi status
@@ -126,6 +128,10 @@ echo === Last Log ===
 onyxwifi log
 EOF
   deploy_file "$TMP_WBAT" "/w.bat"
+  printf '@onyxwifi scan\r\n' > "$TMP_WBAT"
+  deploy_file "$TMP_WBAT" "/s.bat"
+  printf '@onyxwifi status\r\n@echo.\r\n@onyxwifi log\r\n' > "$TMP_WBAT"
+  deploy_file "$TMP_WBAT" "/l.bat"
   rm -f "$TMP_WBAT"
   "$FB" oem run:"fatls mmc 1:1 /woa/wifi"
 fi
