@@ -1412,7 +1412,9 @@ uint32_t wlanAdapterStart(IN struct ADAPTER *prAdapter,
 #endif
 	} else {
 		prAdapter->u4HifDbgFlag |= DEG_HIF_DEFAULT_DUMP;
+#ifndef _WIN32
 		halPrintHifDbgInfo(prAdapter);
+#endif
 		DBGLOG(INIT, WARN, "Fail reason: %d\n", eFailReason);
 
 		/* Don't do error handling in chip reset flow, leave it to
@@ -3655,9 +3657,15 @@ uint32_t wlanAccessRegisterStatus(IN struct ADAPTER *prAdapter,
 	do {
 		if (kalIsCardRemoved(prAdapter->prGlueInfo) == TRUE
 		    || fgIsBusAccessFailed == TRUE) {
+			DBGLOG(INIT, ERROR,
+			       "wlanAccessRegisterStatus: abort cardRm=%u busFail=%u\n",
+			       kalIsCardRemoved(prAdapter->prGlueInfo), fgIsBusAccessFailed);
 			u4Status = WLAN_STATUS_FAILURE;
 		} else if (nicRxWaitResponse(prAdapter, ucPortIdx, prEvent,
 		    u4EventLen, &u4RxPktLength) != WLAN_STATUS_SUCCESS) {
+			DBGLOG(INIT, ERROR,
+			       "wlanAccessRegisterStatus: nicRxWaitResponse FAILED len=%u\n",
+			       u4EventLen);
 			glSetRstReason(RST_ACCESS_REG_FAIL);
 			GL_RESET_TRIGGER(prAdapter,
 					 RST_FLAG_DO_CORE_DUMP |
@@ -3678,8 +3686,8 @@ uint32_t wlanAccessRegisterStatus(IN struct ADAPTER *prAdapter,
 						 RST_FLAG_PREVENT_POWER_OFF);
 				u4Status = WLAN_STATUS_FAILURE;
 				DBGLOG(INIT, ERROR,
-				       "wlanAccessRegisterStatus: incorrect ucEID. ucSetQuery = 0x%x\n",
-				       ucSetQuery);
+				       "wlanAccessRegisterStatus: incorrect ucEID=0x%02x seq=%u len=%u ucSetQuery=0x%x\n",
+				       prInitEvent->ucEID, prInitEvent->ucSeqNum, prInitEvent->u2RxByteCount, ucSetQuery);
 			} else if (prInitEvent->ucSeqNum != ucCmdSeqNum) {
 				u4Status = WLAN_STATUS_FAILURE;
 				glSetRstReason(RST_ACCESS_REG_FAIL);
@@ -3687,8 +3695,8 @@ uint32_t wlanAccessRegisterStatus(IN struct ADAPTER *prAdapter,
 						 RST_FLAG_DO_CORE_DUMP |
 						 RST_FLAG_PREVENT_POWER_OFF);
 				DBGLOG(INIT, ERROR,
-				       "wlanAccessRegisterStatus: incorrect ucCmdSeqNum. = 0x%x\n",
-				       ucCmdSeqNum);
+				       "wlanAccessRegisterStatus: incorrect ucCmdSeqNum exp=%u got=%u\n",
+				       ucCmdSeqNum, prInitEvent->ucSeqNum);
 			} else {
 			}
 		}

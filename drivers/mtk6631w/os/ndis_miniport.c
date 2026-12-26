@@ -240,6 +240,13 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
 
     if (!pAd) return STATUS_DEVICE_NOT_READY;
     if (pAd->Running) return STATUS_SUCCESS;
+    if (pAd->InitStage < 0) {
+        onyx_log_printf("START: previous init failed (stage=%d err=0x%x); reload driver before retry\n",
+                        (int)pAd->InitStage, pAd->InitError);
+        return STATUS_DEVICE_NOT_READY;
+    }
+
+    kalSetHalted(FALSE);
 
     /* Stage 1: MMIO probe + GLUE_INFO + wlanAdapterCreate + glSetHifInfo + asicCapInit */
     if (!pAd->prGlueInfo) {
@@ -343,6 +350,7 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
         rStatus = wlanAdapterStart(prAdapter, prRegInfo, FALSE);
         if (rStatus != WLAN_STATUS_SUCCESS) {
             onyx_log_printf("STAGE 50: wlanAdapterStart FAILED rc=0x%08x\n", rStatus);
+            pAd->InitStage = -50;
             pAd->InitError = rStatus;
             return STATUS_DEVICE_NOT_READY;
         }
@@ -414,6 +422,7 @@ static NDIS_STATUS OnyxInitializeEx(NDIS_HANDLE MiniportAdapterHandle,
     (void)MiniportDriverContext;
 
     onyx_log_init();
+    kalSetHalted(FALSE);
     onyx_log_printf("=== MT6631W NDIS 6.30 InitializeEx ===\n");
 
     pAd = (struct ONYX_ADAPTER *)kalMemAllocWin(sizeof(*pAd), VIR_MEM_TYPE);

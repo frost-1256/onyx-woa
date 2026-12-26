@@ -316,8 +316,9 @@ static bool kalWaitRxDmaDone(struct GLUE_INFO *prGlueInfo,
 			     uint16_t u2Port)
 {
 	uint32_t u4Count = 0;
+	volatile struct RXD_STRUCT *vpRxD = (volatile struct RXD_STRUCT *)pRxD;
 
-	for (u4Count = 0; pRxD->DMADONE == 0; u4Count++) {
+	for (u4Count = 0; (rmb(), vpRxD->DMADONE == 0); u4Count++) {
 		if (u4Count > DMA_DONE_WAITING_COUNT) {
 			kalDevRegRead(prGlueInfo, prRxRing->hw_didx_addr,
 				      &prRxRing->RxDmaIdx);
@@ -381,11 +382,13 @@ u_int8_t kalDevPortRead(IN struct GLUE_INFO *prGlueInfo,
 
 	if (!kalWaitRxDmaDone(prGlueInfo, prRxRing, pRxD, u2Port)) {
 		if (!prRxRing->fgIsDumpLog) {
-			DBGLOG(HAL, ERROR, "RX Done bit not ready(PortRead)\n");
+			DBGLOG(HAL, ERROR, "RX Done bit not ready(PortRead) P[%u] idx=%u w1=0x%08x\n",
+			       u2Port, u4CpuIdx, ((volatile uint32_t *)pRxD)[1]);
 		}
 		prRxRing->fgIsDumpLog = true;
 		return FALSE;
 	}
+	rmb();
 
 	if (pRxD->LastSec0 == 0 || prRxRing->fgRxSegPkt) {
 		/* Rx segmented packet */

@@ -166,7 +166,16 @@ EOF
   deploy_file "$TMP_WBAT" "/s.bat"
   printf '@onyxwifi status\r\n@echo.\r\n@onyxwifi log\r\n' > "$TMP_WBAT"
   deploy_file "$TMP_WBAT" "/l.bat"
-  printf '@onyxwifi start 1\r\n@onyxwifi start 2\r\n@onyxwifi start 3\r\n@onyxwifi status\r\n@onyxwifi log\r\n' > "$TMP_WBAT"
+  cat <<'EOF' | sed 's/$/\r/' > "$TMP_WBAT"
+@echo off
+if not "%1"=="" (
+  onyxwifi start %1
+  onyxwifi status
+  exit /b %errorlevel%
+)
+onyxwifi start 1 && onyxwifi start 2 && onyxwifi start 3
+onyxwifi status
+EOF
   deploy_file "$TMP_WBAT" "/g.bat"
   printf '@onyxwifi prevlog\r\n' > "$TMP_WBAT"
   deploy_file "$TMP_WBAT" "/p.bat"
