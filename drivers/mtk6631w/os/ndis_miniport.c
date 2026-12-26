@@ -197,12 +197,8 @@ static BOOLEAN OnyxIsr(NDIS_HANDLE MiniportInterruptContext,
 {
     struct ONYX_ADAPTER *pAd = (struct ONYX_ADAPTER *)MiniportInterruptContext;
     *TargetProcessors = 0;
-    if (onyx_axi_isr(pAd)) {
-        *QueueDefaultInterruptDpc = TRUE;
-        return TRUE;
-    }
     *QueueDefaultInterruptDpc = FALSE;
-    return FALSE;
+    return onyx_axi_isr(pAd, QueueDefaultInterruptDpc);
 }
 
 static VOID OnyxIsrDpc(NDIS_HANDLE MiniportInterruptContext,
@@ -317,9 +313,8 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
         glSetHifInfo(g, 0);
         if (prAdapter->chip_info->asicCapInit)
             prAdapter->chip_info->asicCapInit(prAdapter);
-        /* asicCapInit sets CONN_HIF_ON_IRQ_ENA=1; re-mask until FW is downloaded! */
-        writel(0U, (uint8_t *)pAd->CsrVa + 0x7008U);
-        (void)readl((uint8_t *)pAd->CsrVa + 0x7008U);
+        /* asicCapInit sets CONN_HIF_ON_IRQ_ENA=1; re-mask until Stage 3! */
+        disable_irq_nosync(0);
         g->ulFlag = 0;
         prAdapter->fgIsFwOwn = TRUE;
         prAdapter->rWifiFemCfg.u2WifiPath = (WLAN_FLAG_2G4_WF0 | WLAN_FLAG_5G_WF0 |
@@ -495,9 +490,8 @@ static NDIS_STATUS OnyxInitializeEx(NDIS_HANDLE MiniportAdapterHandle,
         goto fail;
     }
 
-    /* 5. Mask top-level CONN_HIF_ON_IRQ_ENA before connecting NDIS interrupt */
-    writel(0U, (uint8_t *)pAd->CsrVa + 0x7008U);
-    (void)readl((uint8_t *)pAd->CsrVa + 0x7008U);
+    /* 5. Mask both CONN_HIF_ON_IRQ_ENA (0x7008) & WPDMA_INT_MSK (0x4204) before connecting IRQ */
+    disable_irq_nosync(0);
     onyx_log_printf("NDIS: registering interrupt...\n");
     RtlZeroMemory(&intrChar, sizeof(intrChar));
     intrChar.Header.Type = NDIS_OBJECT_TYPE_MINIPORT_INTERRUPT;

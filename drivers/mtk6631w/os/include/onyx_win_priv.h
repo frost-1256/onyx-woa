@@ -46,6 +46,7 @@ struct ONYX_ADAPTER {
     volatile LONG Paused;
     volatile LONG Halting;
     volatile LONG IrqArmed;
+    ULONG         SavedWpdmaIntMsk;
     volatile LONG InitStage;
     ULONG         InitError;
     ULONG         FwLoaded;
@@ -77,8 +78,9 @@ extern struct ONYX_ADAPTER *g_pOnyxAdapter;
 /* axi_win.c */
 NTSTATUS onyx_axi_init_resources(struct ONYX_ADAPTER *pAd);
 void     onyx_axi_free_resources(struct ONYX_ADAPTER *pAd);
-BOOLEAN  onyx_axi_isr(struct ONYX_ADAPTER *pAd);
+BOOLEAN  onyx_axi_isr(struct ONYX_ADAPTER *pAd, PBOOLEAN pQueueDpc);
 void     onyx_axi_dpc(struct ONYX_ADAPTER *pAd);
+void     onyx_axi_filter_int_msk(uint32_t *pu4Val);
 
 /* gl_kal_win.c */
 void     onyx_log_init(void);

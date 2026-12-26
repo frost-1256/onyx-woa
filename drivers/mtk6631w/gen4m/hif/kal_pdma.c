@@ -292,6 +292,12 @@ u_int8_t kalDevRegWrite(IN struct GLUE_INFO *prGlueInfo,
 
 	/* Static mapping */
 	if (halChipToStaticMapBusAddr(prChipInfo, u4Register, &u4BusAddr)) {
+#ifdef _WIN32
+		if (u4Register == WPDMA_INT_MSK) {
+			extern void onyx_axi_filter_int_msk(uint32_t *pu4Val);
+			onyx_axi_filter_int_msk(&u4Value);
+		}
+#endif
 		RTMP_IO_WRITE32(prChipInfo, u4BusAddr, u4Value);
 	} else {
 		DBGLOG(HAL, ERROR, "Not exist CR write[0x%08x] value[0x%08x]\n",

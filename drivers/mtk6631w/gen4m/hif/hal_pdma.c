@@ -288,12 +288,18 @@ uint32_t halRxWaitResponse(IN struct ADAPTER *prAdapter, IN uint8_t ucPortIdx,
 
 		if (halIsTimeout(u4Time, RX_RESPONSE_TIMEOUT)) {
 #if (CFG_SUPPORT_CONNAC2X == 0)
-			uint32_t u4Value = 0;
+			uint32_t u4Value = 0, u4Sta = 0, u4Glo = 0, u4TxC = 0, u4TxD = 0, u4RxC = 0, u4RxD = 0;
 
 			kalDevRegRead(prGlueInfo, CONN_HIF_ON_DBGCR01,
 				      &u4Value);
-			DBGLOG(HAL, ERROR, "CONN_HIF_ON_DBGCR01[0x%x]\n",
-			       u4Value);
+			kalDevRegRead(prGlueInfo, WPDMA_INT_STA, &u4Sta);
+			kalDevRegRead(prGlueInfo, WPDMA_GLO_CFG, &u4Glo);
+			kalDevRegRead(prGlueInfo, prGlueInfo->rHifInfo.TxRing[TX_RING_FWDL_IDX_4].hw_cidx_addr, &u4TxC);
+			kalDevRegRead(prGlueInfo, prGlueInfo->rHifInfo.TxRing[TX_RING_FWDL_IDX_4].hw_didx_addr, &u4TxD);
+			kalDevRegRead(prGlueInfo, prGlueInfo->rHifInfo.RxRing[ucPortIdx].hw_cidx_addr, &u4RxC);
+			kalDevRegRead(prGlueInfo, prGlueInfo->rHifInfo.RxRing[ucPortIdx].hw_didx_addr, &u4RxD);
+			DBGLOG(HAL, ERROR, "RxWaitTO DBG01=0x%x STA=0x%x GLO=0x%x TX3=%u/%u RX%u=%u/%u\n",
+			       u4Value, u4Sta, u4Glo, u4TxC, u4TxD, ucPortIdx, u4RxC, u4RxD);
 #endif
 			return WLAN_STATUS_FAILURE;
 		}

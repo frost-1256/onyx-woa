@@ -384,50 +384,93 @@ void glUnregisterBus(remove_card pfRemove)
     (void)pfRemove;
 }
 
+static void onyx_hw_mask_irq(struct ONYX_ADAPTER *pAd)
+{
+    uint8_t *csr;
+    if (!pAd || !pAd->CsrVa)
+        return;
+    csr = (uint8_t *)pAd->CsrVa;
+
+    /* 1. Mask always-on CONN_HIF_ON_IRQ_ENA (0x7008) */
+    writel(0U, csr + 0x7008U);
+    (void)readl(csr + 0x7008U);
+
+    /* 2. If DRV_OWN (LPCTL bit 0 == 0), mask WPDMA_INT_MSK (0x4204) as well!
+     *    CONN_HIF_ON_IRQ_ENA alone does NOT mask WPDMA TX/RX done IRQs on CONNAC 1.0! */
+    if ((readl(csr + 0x7000U) & 0x1U) == 0U) {
+        uint32_t msk = readl(csr + 0x4204U);
+        if (msk != 0U)
+            pAd->SavedWpdmaIntMsk = msk;
+        writel(0U, csr + 0x4204U);
+        (void)readl(csr + 0x4204U);
+    }
+    KeMemoryBarrier();
+}
+
+static void onyx_hw_unmask_irq(struct ONYX_ADAPTER *pAd)
+{
+    uint8_t *csr;
+    if (!pAd || !pAd->CsrVa || !pAd->IrqArmed)
+        return;
+    csr = (uint8_t *)pAd->CsrVa;
+
+    writel(1U, csr + 0x7008U);
+    if ((readl(csr + 0x7000U) & 0x1U) == 0U) {
+        uint32_t msk = pAd->SavedWpdmaIntMsk ? pAd->SavedWpdmaIntMsk : 0x40088003U;
+        writel(msk, csr + 0x4204U);
+        (void)readl(csr + 0x4204U);
+    }
+    KeMemoryBarrier();
+}
+
+void onyx_axi_filter_int_msk(uint32_t *pu4Val)
+{
+    if (!pu4Val || !g_pOnyxAdapter)
+        return;
+    if (*pu4Val != 0U)
+        g_pOnyxAdapter->SavedWpdmaIntMsk = *pu4Val;
+    /* Keep WPDMA_INT_MSK=0 while polling in Stage 2 (IrqArmed==0) so no IRQ fires! */
+    if (!g_pOnyxAdapter->IrqArmed)
+        *pu4Val = 0U;
+}
+
 void enable_irq(unsigned int irq)
 {
     (void)irq;
-    if (g_pOnyxAdapter && g_pOnyxAdapter->CsrVa && g_pOnyxAdapter->IrqArmed) {
-        writel(1U, (uint8_t *)g_pOnyxAdapter->CsrVa + 0x7008U); /* CONN_HIF_ON_IRQ_ENA */
-        KeMemoryBarrier();
-    }
+    onyx_hw_unmask_irq(g_pOnyxAdapter);
 }
 
 void disable_irq_nosync(unsigned int irq)
 {
     (void)irq;
-    if (g_pOnyxAdapter && g_pOnyxAdapter->CsrVa) {
-        writel(0U, (uint8_t *)g_pOnyxAdapter->CsrVa + 0x7008U); /* CONN_HIF_ON_IRQ_ENA */
-        (void)readl((uint8_t *)g_pOnyxAdapter->CsrVa + 0x7008U);
-        KeMemoryBarrier();
-    }
+    onyx_hw_mask_irq(g_pOnyxAdapter);
 }
 
 /* Called at DIRQL from NDIS MiniportInterrupt */
-BOOLEAN onyx_axi_isr(struct ONYX_ADAPTER *pAd)
+BOOLEAN onyx_axi_isr(struct ONYX_ADAPTER *pAd, PBOOLEAN pQueueDpc)
 {
     struct GLUE_INFO *prGlueInfo = pAd ? pAd->prGlueInfo : NULL;
 
-    /* ALWAYS mask top-level CONN_HIF_ON_IRQ_ENA (0x7008) immediately at DIRQL
-     * to de-assert level-triggered GIC SPI 244 and prevent an IRQ storm! */
-    if (pAd && pAd->CsrVa) {
-        writel(0U, (uint8_t *)pAd->CsrVa + 0x7008U);
-        (void)readl((uint8_t *)pAd->CsrVa + 0x7008U);
-    }
+    *pQueueDpc = FALSE;
+
+    /* ALWAYS mask both CONN_HIF_ON_IRQ_ENA (0x7008) and WPDMA_INT_MSK (0x4204)
+     * immediately at DIRQL to de-assert level-triggered GIC SPI 244! */
+    onyx_hw_mask_irq(pAd);
 
     if (!pAd || !pAd->IrqArmed || !prGlueInfo || !prGlueInfo->prAdapter ||
-        !prGlueInfo->prAdapter->fgIsFwDownloaded)
-        return FALSE;
+        !prGlueInfo->prAdapter->fgIsFwDownloaded) {
+        /* Exclusive SPI 244 was quiesced above; claim without queuing DPC. */
+        return TRUE;
+    }
 
     InterlockedIncrement(&pAd->IrqCount);
     GLUE_INC_REF_CNT(prGlueInfo->prAdapter->rHifStats.u4HwIsrCount);
 
-    halDisableInterrupt(prGlueInfo->prAdapter);
-
     if (prGlueInfo->ulFlag & GLUE_FLAG_HALT)
         return TRUE;
 
-    return TRUE; /* queue DPC */
+    *pQueueDpc = TRUE;
+    return TRUE;
 }
 
 /* Called at DISPATCH_LEVEL from NDIS MiniportInterruptDpc */

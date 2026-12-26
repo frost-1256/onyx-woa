@@ -151,6 +151,7 @@ static __inline uint32_t readl(const volatile void *addr) {
     return READ_REGISTER_ULONG((volatile ULONG *)addr);
 }
 static __inline void writel(uint32_t val, volatile void *addr) {
+    KeMemoryBarrier();
     WRITE_REGISTER_ULONG((volatile ULONG *)addr, (ULONG)val);
 }
 static __inline uint16_t readw(const volatile void *addr) {
@@ -877,8 +878,10 @@ static __inline void msleep(unsigned int ms) {
 }
 static __inline void usleep_range(uintptr_t lo, uintptr_t hi) {
     (void)hi;
-    if (lo >= 1000UL && KeGetCurrentIrql() == PASSIVE_LEVEL) {
-        msleep((unsigned int)(lo / 1000UL));
+    if (lo >= 50UL && KeGetCurrentIrql() == PASSIVE_LEVEL) {
+        LARGE_INTEGER dt;
+        dt.QuadPart = -(LONGLONG)lo * 10LL; /* 100ns units */
+        KeDelayExecutionThread(KernelMode, FALSE, &dt);
     } else {
         udelay(lo);
     }
