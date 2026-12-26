@@ -175,8 +175,8 @@ static __inline void memset_io(volatile void *dst, int val, size_t n) {
     volatile uint8_t *p = (volatile uint8_t *)dst;
     while (n--) writeb((uint8_t)val, p++);
 }
-static __inline void enable_irq(unsigned int irq) { (void)irq; }
-static __inline void disable_irq_nosync(unsigned int irq) { (void)irq; }
+void enable_irq(unsigned int irq);
+void disable_irq_nosync(unsigned int irq);
 
 /* -------------------------------------------------------------------------
  * Doubly-Linked List (Linux list_head)

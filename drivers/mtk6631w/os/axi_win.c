@@ -383,17 +383,43 @@ void glUnregisterBus(remove_card pfRemove)
     (void)pfRemove;
 }
 
+void enable_irq(unsigned int irq)
+{
+    (void)irq;
+    if (g_pOnyxAdapter && g_pOnyxAdapter->CsrVa) {
+        writel(1U, (uint8_t *)g_pOnyxAdapter->CsrVa + 0x7008U); /* CONN_HIF_ON_IRQ_ENA */
+        KeMemoryBarrier();
+    }
+}
+
+void disable_irq_nosync(unsigned int irq)
+{
+    (void)irq;
+    if (g_pOnyxAdapter && g_pOnyxAdapter->CsrVa) {
+        writel(0U, (uint8_t *)g_pOnyxAdapter->CsrVa + 0x7008U); /* CONN_HIF_ON_IRQ_ENA */
+        (void)readl((uint8_t *)g_pOnyxAdapter->CsrVa + 0x7008U);
+        KeMemoryBarrier();
+    }
+}
+
 /* Called at DIRQL from NDIS MiniportInterrupt */
 BOOLEAN onyx_axi_isr(struct ONYX_ADAPTER *pAd)
 {
-    struct GLUE_INFO *prGlueInfo = pAd->prGlueInfo;
+    struct GLUE_INFO *prGlueInfo = pAd ? pAd->prGlueInfo : NULL;
+
+    /* ALWAYS mask top-level CONN_HIF_ON_IRQ_ENA (0x7008) immediately at DIRQL
+     * to de-assert level-triggered GIC SPI 244 and prevent an IRQ storm! */
+    if (pAd && pAd->CsrVa) {
+        writel(0U, (uint8_t *)pAd->CsrVa + 0x7008U);
+        (void)readl((uint8_t *)pAd->CsrVa + 0x7008U);
+    }
+
     if (!prGlueInfo || !prGlueInfo->prAdapter)
         return FALSE;
 
     InterlockedIncrement(&pAd->IrqCount);
     GLUE_INC_REF_CNT(prGlueInfo->prAdapter->rHifStats.u4HwIsrCount);
 
-    /* Mask WPDMA interrupts immediately to prevent level-triggered IRQ storm */
     halDisableInterrupt(prGlueInfo->prAdapter);
 
     if (prGlueInfo->ulFlag & GLUE_FLAG_HALT)

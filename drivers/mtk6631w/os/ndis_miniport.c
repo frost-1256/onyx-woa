@@ -483,7 +483,9 @@ static NDIS_STATUS OnyxInitializeEx(NDIS_HANDLE MiniportAdapterHandle,
         goto fail;
     }
 
-    /* 5. Register NDIS interrupt (OnyxIsr safely returns FALSE until gen4m starts) */
+    /* 5. Mask top-level CONN_HIF_ON_IRQ_ENA before connecting NDIS interrupt */
+    writel(0U, (uint8_t *)pAd->CsrVa + 0x7008U);
+    (void)readl((uint8_t *)pAd->CsrVa + 0x7008U);
     onyx_log_printf("NDIS: registering interrupt...\n");
     RtlZeroMemory(&intrChar, sizeof(intrChar));
     intrChar.Header.Type = NDIS_OBJECT_TYPE_MINIPORT_INTERRUPT;
