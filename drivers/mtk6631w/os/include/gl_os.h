@@ -211,6 +211,7 @@ struct GLUE_INFO {
 #if CFG_ENABLE_WIFI_DIRECT
     struct GL_P2P_DEV_INFO *prP2PDevInfo;
     struct GL_P2P_INFO *prP2PInfo[KAL_P2P_NUM];
+    struct iw_statistics rP2pIwStats;
 #endif
 
     u_int8_t fgWpsActive;

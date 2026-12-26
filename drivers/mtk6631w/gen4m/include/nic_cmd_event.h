@@ -354,6 +354,7 @@ enum ENUM_EXT_CMD_ID {
 	EXT_CMD_ID_CR4_DMASHDL_DVT = 0xAB
 };
 
+#ifndef _WIN32
 enum NDIS_802_11_WEP_STATUS {
 	Ndis802_11WEPEnabled,
 	Ndis802_11Encryption1Enabled = Ndis802_11WEPEnabled,
@@ -382,6 +383,22 @@ enum NDIS_802_11_WEP_STATUS {
 	Ndis802_11EncryptionSMS4Enabled,	/* WPI SMS4 support */
 #endif /* WAPI_SUPPORT */
 };
+#else
+/* Windows <ntddndis.h> already defines Ndis802_11WEPEnabled..Ndis802_11Encryption3KeyAbsent */
+enum MTK_NDIS_802_11_WEP_STATUS_EX {
+	Ndis802_11TKIPEnable           = 4,
+	Ndis802_11AESEnable            = 6,
+	Ndis802_11CCMP256Enable        = 8,
+	Ndis802_11GCMP128Enable        = 9,
+	Ndis802_11GCMP256Enable        = 10,
+	Ndis802_11TKIPAESMix           = 11,
+	Ndis802_11Encryption4Enabled   = 11,
+	Ndis802_11Encryption4KeyAbsent = 12,
+	Ndis802_11GroupWEP40Enabled    = 13,
+	Ndis802_11GroupWEP104Enabled   = 14,
+	Ndis802_11EncryptionSMS4Enabled= 15
+};
+#endif
 
 #if CFG_SUPPORT_MU_MIMO
 enum {

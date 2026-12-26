@@ -534,6 +534,26 @@ static __inline void kal_warn_on(uint8_t cond) {
 #define WLAN_AKM_SUITE_8021X_SHA256     0x000FAC05
 #define WLAN_AKM_SUITE_PSK_SHA256       0x000FAC06
 #define WLAN_AKM_SUITE_SAE              0x000FAC08
+#define WLAN_AKM_SUITE_8021X_SUITE_B    0x000FAC0B
+#define WLAN_AKM_SUITE_8021X_SUITE_B_192 0x000FAC0C
+#define WLAN_AKM_SUITE_FILS_SHA256      0x000FAC0E
+#define WLAN_AKM_SUITE_FILS_SHA384      0x000FAC0F
+#define WLAN_AKM_SUITE_FT_FILS_SHA256   0x000FAC10
+#define WLAN_AKM_SUITE_FT_FILS_SHA384   0x000FAC11
+#define WLAN_AKM_SUITE_OWE              0x000FAC12
+
+#ifndef WIFI_AC_MAX
+#define WIFI_AC_MAX                     4
+#endif
+#ifndef LIST_SEG_MAX
+#define LIST_SEG_MAX                    32
+#endif
+#ifndef ASSERT_BREAK
+#define ASSERT_BREAK(exp)               if (!(exp)) break
+#endif
+#ifndef ASSERT_REPORT
+#define ASSERT_REPORT(exp, fmt, ...)    do { if (!(exp)) onyx_log_printf(fmt, ##__VA_ARGS__); } while (0)
+#endif
 
 #define NL80211_SCAN_FLAG_LOW_SPAN      (1U << 8)
 #define NL80211_SCAN_FLAG_LOW_POWER     (1U << 9)
@@ -622,6 +642,61 @@ struct ieee80211_supported_band {
     struct ieee80211_channel *channels;
     int n_channels;
 };
+
+#define MAX_NUMER_REG_RULES 16
+#define NL80211_RRF_NO_OFDM   (1U << 0)
+#define NL80211_RRF_NO_CCK    (1U << 1)
+#define NL80211_RRF_NO_INDOOR (1U << 2)
+#define NL80211_RRF_NO_OUTDOOR (1U << 3)
+#define NL80211_RRF_DFS       (1U << 4)
+#define NL80211_RRF_PTP_ONLY  (1U << 5)
+#define NL80211_RRF_PTMP_ONLY (1U << 6)
+#define NL80211_RRF_NO_IR     (1U << 7)
+#define NL80211_RRF_AUTO_BW   (1U << 11)
+
+struct ieee80211_power_rule {
+    uint32_t max_antenna_gain;
+    uint32_t max_eirp;
+};
+
+struct ieee80211_freq_range {
+    uint32_t start_freq_khz;
+    uint32_t end_freq_khz;
+    uint32_t max_bandwidth_khz;
+};
+
+struct ieee80211_reg_rule {
+    struct ieee80211_freq_range freq_range;
+    struct ieee80211_power_rule power_rule;
+    uint32_t flags;
+    uint32_t dfs_cac_ms;
+};
+
+struct ieee80211_regdomain {
+    char alpha2[3];
+    uint32_t n_reg_rules;
+    enum nl80211_dfs_regions dfs_region;
+    struct ieee80211_reg_rule reg_rules[MAX_NUMER_REG_RULES];
+};
+
+#define MHZ_TO_KHZ(freq) ((freq) * 1000)
+#define KHZ_TO_MHZ(freq) ((freq) / 1000)
+#define DBI_TO_MBI(gain) ((gain) * 100)
+#define MBI_TO_DBI(gain) ((gain) / 100)
+#define DBM_TO_MBM(gain) ((gain) * 100)
+#define MBM_TO_DBM(gain) ((gain) / 100)
+
+#define REG_RULE_EXT(start, end, bw, gain, eirp, dfs_cac, reg_flags) \
+{ \
+    .freq_range = { MHZ_TO_KHZ(start), MHZ_TO_KHZ(end), MHZ_TO_KHZ(bw) }, \
+    .power_rule = { DBI_TO_MBI(gain), DBM_TO_MBM(eirp) }, \
+    .flags = (reg_flags), \
+    .dfs_cac_ms = (dfs_cac) \
+}
+#define REG_RULE(start, end, bw, gain, eirp, reg_flags) \
+    REG_RULE_EXT(start, end, bw, gain, eirp, 0, reg_flags)
+#define REG_RULE_LIGHT(start, end, bw, reg_flags) \
+    REG_RULE_EXT(start, end, bw, 0, 20, 0, reg_flags)
 
 struct ieee80211_mgmt {
     uint16_t frame_control;
