@@ -991,7 +991,7 @@ void kalIndicateStatusAndComplete(IN struct GLUE_INFO *prGlueInfo,
                         pAd->Bssid[3], pAd->Bssid[4], pAd->Bssid[5], pAd->Channel);
         /* For Open networks (no WPA2), bring NDIS link up immediately;
          * for WPA2, onyxwifi.exe calls IOCTL_ONYX_WIFI_SET_LINK(1) after 4-way handshake */
-        if (prGlueInfo->rWpaInfo.u4WpaVersion == IW_AUTH_WPA_VERSION_DISABLED) {
+        if (prGlueInfo->rWpaInfo[0].u4WpaVersion == IW_AUTH_WPA_VERSION_DISABLED) {
             onyx_ndis_indicate_link(pAd, TRUE);
         }
     } else if (eStatus == WLAN_STATUS_MEDIA_DISCONNECT ||

@@ -78,6 +78,43 @@ extern u_int8_t fgIsBusAccessFailed;
 #define GLUE_MAC_ADDR_LEN               6
 #define MAX_UEVENT_LEN                  64
 #define MAX_KEY_NUM                     6
+#define CFG_TX_STOP_NETIF_PER_QUEUE_THRESHOLD   256
+#define CFG_TX_START_NETIF_PER_QUEUE_THRESHOLD  128
+#define WAKE_LOCK_RX_TIMEOUT                    300
+#define WAKE_LOCK_THREAD_WAKEUP_TIMEOUT         50
+
+enum ENUM_RSSI_TRIGGER_TYPE {
+    ENUM_RSSI_TRIGGER_NONE = 0,
+    ENUM_RSSI_TRIGGER_GREATER,
+    ENUM_RSSI_TRIGGER_LESS,
+    ENUM_RSSI_TRIGGER_TRIGGERED,
+    ENUM_RSSI_TRIGGER_NUM
+};
+
+enum ENUM_NVRAM_STATE {
+    NVRAM_STATE_INIT = 0,
+    NVRAM_STATE_READY,
+    NVRAM_STATE_SEND_TO_FW,
+    NVRAM_STATE_NUM
+};
+
+enum ENUM_WMM_UP {
+    WMM_UP_BE_INDEX = 0,
+    WMM_UP_BK_INDEX,
+    WMM_UP_RESV_INDEX,
+    WMM_UP_EE_INDEX,
+    WMM_UP_CL_INDEX,
+    WMM_UP_VI_INDEX,
+    WMM_UP_VO_INDEX,
+    WMM_UP_NC_INDEX,
+    WMM_UP_INDEX_NUM
+};
+
+enum AGG_RANGE_TYPE_T {
+    ENUM_AGG_RANGE_TYPE_TX = 0,
+    ENUM_AGG_RANGE_TYPE_TRX = 1,
+    ENUM_AGG_RANGE_TYPE_RX = 2
+};
 
 enum ENUM_PKT_FLAG {
     ENUM_PKT_802_11,
@@ -117,6 +154,7 @@ struct GL_WPA_INFO {
     u_int8_t fgPrivacyInvoke;
     uint32_t u4CipherGroupMgmt;
     uint16_t u2RsnCap;
+    uint16_t u2RSNXCap;
     uint8_t  ucRsneLen;
     uint8_t  aucRsne[64];
     uint8_t  ucMfp;
@@ -179,7 +217,7 @@ struct GLUE_INFO {
     struct REG_INFO rRegInfo;
     struct firmware *prFw;
     struct GL_HIF_INFO rHifInfo;
-    struct GL_WPA_INFO rWpaInfo;
+    struct GL_WPA_INFO rWpaInfo[KAL_AIS_NUM];
     struct GL_DETECT_REPLAY_INFO prDetRplyInfo[KAL_AIS_NUM];
 
     struct ADAPTER *prAdapter;
@@ -190,7 +228,9 @@ struct GLUE_INFO {
     struct completion rScanComp;
     struct completion rHaltComp;
     struct completion rPendComp;
+    struct completion rAisChGrntComp;
     uint32_t rPendStatus;
+    uint32_t u4TxThreadPid;
 
     struct QUE rTxQueue;
     struct QUE rCmdQueue;
@@ -284,6 +324,7 @@ struct PACKET_PRIVATE_DATA {
     struct QUE_ENTRY rQueEntry;
     uint8_t  ucBssIdx;
     u_int8_t fgIsIndependentPkt;
+    uint8_t  ucEapolMessage;
     uint8_t  ucTid;
     uint8_t  ucHeaderLen;
     uint8_t  ucProfilingFlag;
@@ -340,6 +381,12 @@ struct PACKET_PRIVATE_RX_DATA {
 #define GLUE_GET_PKT_IS_PROF_MET(_p)        (GLUE_GET_PKT_PRIVATE_DATA(_p)->ucProfilingFlag & BIT(0))
 #define GLUE_SET_PKT_XTIME(_p, _t)          (GLUE_GET_PKT_PRIVATE_DATA(_p)->u8ArriveTime = (uint64_t)(_t))
 #define GLUE_GET_PKT_XTIME(_p)              (GLUE_GET_PKT_PRIVATE_DATA(_p)->u8ArriveTime)
+#define GLUE_GET_INDEPENDENT_PKT(_p)        (GLUE_GET_PKT_PRIVATE_DATA(_p)->fgIsIndependentPkt)
+#define GLUE_SET_INDEPENDENT_PKT(_p, _v)    (GLUE_GET_PKT_PRIVATE_DATA(_p)->fgIsIndependentPkt = (u_int8_t)(_v))
+#define GLUE_GET_INDEPENDENT_EAPOL(_p)      (GLUE_GET_PKT_PRIVATE_DATA(_p)->ucEapolMessage)
+#define GLUE_SET_INDEPENDENT_EAPOL(_p, _v)  (GLUE_GET_PKT_PRIVATE_DATA(_p)->ucEapolMessage = (uint8_t)(_v))
+#define GLUE_COPY_PRIV_DATA(_pDst, _pSrc) \
+    (kalMemCopy(GLUE_GET_PKT_PRIVATE_DATA(_pDst), GLUE_GET_PKT_PRIVATE_DATA(_pSrc), sizeof(struct PACKET_PRIVATE_DATA)))
 
 #define GLUE_GET_PKT_PRIVATE_RX_DATA(_p) \
     ((struct PACKET_PRIVATE_RX_DATA *)(&(((struct sk_buff *)(_p))->cb[40])))
@@ -365,5 +412,12 @@ extern struct wireless_dev *gprWdev[KAL_AIS_NUM];
 struct net_device *wlanGetNetDev(struct GLUE_INFO *prGlueInfo, uint8_t ucBssIdx);
 uint32_t wlanDownloadBufferBin(struct ADAPTER *prAdapter);
 uint32_t wlanConnacDownloadBufferBin(struct ADAPTER *prAdapter);
+void wlanDebugInit(void);
+uint32_t wlanSetDriverDbgLevel(IN uint32_t u4DbgIdx, IN uint32_t u4DbgMask);
+uint32_t wlanGetDriverDbgLevel(IN uint32_t u4DbgIdx, OUT uint32_t *pu4DbgMask);
+void wlanGetConfig(struct ADAPTER *prAdapter);
+void wlanNvramSetState(enum ENUM_NVRAM_STATE state);
+netdev_tx_t wlanHardStartXmit(struct sk_buff *prSkb, struct net_device *prDev);
+u_int8_t wextSrchDesiredWAPIIE(IN uint8_t *pucIEStart, IN int32_t i4TotalIeLen, OUT uint8_t **ppucDesiredIE);
 
 #endif /* _GL_OS_H */

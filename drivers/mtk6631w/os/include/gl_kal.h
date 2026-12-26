@@ -28,6 +28,25 @@ extern int g_u4WlanInitFlag;
 #define PERF_MON_TP_MAX_THRESHOLD (10)
 #define OID_HDLR_REC_NUM        (5)
 
+#define TX_LATENCY_STATS_UPDATE_INTERVAL            (0)
+#define TX_LATENCY_STATS_CONTINUOUS_FAIL_THREHOLD   (10)
+#define TX_LATENCY_STATS_MAX_DRIVER_DELAY_L1        (1)
+#define TX_LATENCY_STATS_MAX_DRIVER_DELAY_L2        (5)
+#define TX_LATENCY_STATS_MAX_DRIVER_DELAY_L3        (10)
+#define TX_LATENCY_STATS_MAX_DRIVER_DELAY_L4        (20)
+#define TX_LATENCY_STATS_MAX_CONNSYS_DELAY_L1       (10)
+#define TX_LATENCY_STATS_MAX_CONNSYS_DELAY_L2       (20)
+#define TX_LATENCY_STATS_MAX_CONNSYS_DELAY_L3       (50)
+#define TX_LATENCY_STATS_MAX_CONNSYS_DELAY_L4       (80)
+#define TX_LATENCY_STATS_MAX_MAC_DELAY_L1           (5)
+#define TX_LATENCY_STATS_MAX_MAC_DELAY_L2           (10)
+#define TX_LATENCY_STATS_MAX_MAC_DELAY_L3           (20)
+#define TX_LATENCY_STATS_MAX_MAC_DELAY_L4           (50)
+#define TX_LATENCY_STATS_MAX_FAIL_CONNSYS_DELAY_L1  (10)
+#define TX_LATENCY_STATS_MAX_FAIL_CONNSYS_DELAY_L2  (20)
+#define TX_LATENCY_STATS_MAX_FAIL_CONNSYS_DELAY_L3  (50)
+#define TX_LATENCY_STATS_MAX_FAIL_CONNSYS_DELAY_L4  (80)
+
 enum ENUM_SPIN_LOCK_CATEGORY_E {
     SPIN_LOCK_FSM = 0,
     SPIN_LOCK_RX_QUE,
@@ -57,6 +76,7 @@ enum ENUM_SPIN_LOCK_CATEGORY_E {
     SPIN_LOCK_MAILBOX,
     SPIN_LOCK_TIMER,
     SPIN_LOCK_BSSLIST_FW,
+    SPIN_LOCK_BSSLIST_CFG,
     SPIN_LOCK_EHPI_BUS,
     SPIN_LOCK_NET_DEV,
     SPIN_LOCK_NUM
@@ -84,6 +104,14 @@ struct EVENT_ASSOC_INFO {
     uint8_t  ucReassoc;
     uint16_t u2Length;
     uint8_t *pucIe;
+};
+
+struct BUFFERED_LOG_ENTRY {
+    struct LINK_ENTRY rLinkEntry;
+    uint8_t fgBuffered;
+    uint8_t ucSn;
+    uint8_t ucBssIdx;
+    uint8_t aucLog[64];
 };
 
 enum ENUM_KAL_NETWORK_TYPE_INDEX {
@@ -407,6 +435,15 @@ struct BUFFERED_LOG_ENTRY *kalGetBufferLog(struct ADAPTER *prAdapter, uint8_t uc
 void kalRemoveBufferLog(struct ADAPTER *prAdapter, struct BUFFERED_LOG_ENTRY *entry);
 void kalClearBufferLog(struct ADAPTER *prAdapter);
 static __inline void kal_skb_reset_mac_len(struct sk_buff *skb) { (void)skb; }
+static __inline void kalCfg80211ScanDone(struct cfg80211_scan_request *req, bool aborted) { (void)req; (void)aborted; }
+uint32_t kalGetMfpSetting(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucBssIndex);
+uint8_t kalGetRsnIeMfpCap(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucBssIndex);
+void kalWowProcess(IN struct GLUE_INFO *prGlueInfo, uint8_t enable);
+int kalExternalAuthRequest(IN struct ADAPTER *prAdapter, IN uint8_t uBssIndex);
+void kalUpdateDeauthInfo(IN struct GLUE_INFO *prGlueInfo, IN uint8_t *pucFrameBody, IN uint32_t u4FrameBodyLen, IN uint8_t ucBssIndex);
+int8_t kalIndicateOpModeChange(struct ADAPTER *prAdapter, uint8_t ucBssIdx, uint8_t ucChannelBw, uint8_t ucTxNss, uint8_t ucRxNss);
+int _kalRequestFirmware(const struct firmware **fw_entry, const char *name, struct device *dev);
+void release_firmware(const struct firmware *fw);
 
 /* Main worker thread entry */
 void onyx_main_thread(PVOID ctx);

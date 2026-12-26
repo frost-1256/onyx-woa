@@ -171,6 +171,12 @@ static __inline void memcpy_toio(volatile void *dst, const void *src, size_t n) 
 static __inline void memcpy_fromio(void *dst, const volatile void *src, size_t n) {
     READ_REGISTER_BUFFER_UCHAR((volatile UCHAR *)src, (PUCHAR)dst, (ULONG)n);
 }
+static __inline void memset_io(volatile void *dst, int val, size_t n) {
+    volatile uint8_t *p = (volatile uint8_t *)dst;
+    while (n--) writeb((uint8_t)val, p++);
+}
+static __inline void enable_irq(unsigned int irq) { (void)irq; }
+static __inline void disable_irq_nosync(unsigned int irq) { (void)irq; }
 
 /* -------------------------------------------------------------------------
  * Doubly-Linked List (Linux list_head)
@@ -211,6 +217,8 @@ static __inline void list_del_init(struct list_head *entry) {
 static __inline int list_empty(const struct list_head *head) {
     return head->next == head;
 }
+void list_sort(void *priv, struct list_head *head,
+    int (*cmp)(void *priv, struct list_head *a, struct list_head *b));
 
 #ifndef container_of
 #define container_of(ptr, type, member) CONTAINING_RECORD(ptr, type, member)
@@ -297,6 +305,7 @@ struct completion { KEVENT evt; };
 static __inline void init_completion(struct completion *c) { KeInitializeEvent(&c->evt, SynchronizationEvent, FALSE); }
 static __inline void reinit_completion(struct completion *c) { KeClearEvent(&c->evt); }
 static __inline void complete(struct completion *c) { KeSetEvent(&c->evt, IO_NO_INCREMENT, FALSE); }
+static __inline bool completion_done(struct completion *c) { return KeReadStateEvent(&c->evt) != 0; }
 
 typedef KEVENT wait_queue_head_t;
 static __inline void init_waitqueue_head(wait_queue_head_t *q) { KeInitializeEvent(q, SynchronizationEvent, FALSE); }
@@ -336,6 +345,7 @@ static __inline void ktime_get_boottime_ts64(struct timespec64 *ts) {
     ts->tv_nsec = (long)(ns % 1000000000ULL);
 }
 #define ktime_get_ts64(ts) ktime_get_boottime_ts64(ts)
+#define ktime_get_real_ts64(ts) ktime_get_boottime_ts64(ts)
 static __inline void get_monotonic_boottime(struct timespec *ts) {
     uint64_t ns = onyx_monotonic_ns();
     ts->tv_sec  = (int64_t)(ns / 1000000000ULL);
@@ -347,14 +357,22 @@ static __inline void rtc_time_to_tm(unsigned long t, struct rtc_time *tm) {
     tm->tm_min = (int)((t / 60UL) % 60UL);
     tm->tm_hour = (int)((t / 3600UL) % 24UL);
 }
+static __inline void rtc_time64_to_tm(int64_t t, struct rtc_time *tm) {
+    rtc_time_to_tm((unsigned long)t, tm);
+}
 
 struct timer_list {
     KTIMER timer;
     KDPC   dpc;
     void (*function)(unsigned long);
     unsigned long data;
+    unsigned long expires;
     uint8_t initialized;
 };
+
+static __inline void init_timer(struct timer_list *t) {
+    RtlZeroMemory(t, sizeof(*t));
+}
 
 void onyx_timer_init(struct timer_list *t, void (*fn)(unsigned long), unsigned long data);
 int  onyx_mod_timer(struct timer_list *t, unsigned long expires_ms);
@@ -381,6 +399,7 @@ struct sk_buff {
     uint16_t protocol;
     uint8_t  ip_summed;
     uint8_t  priority;
+    uint32_t mark;
     void    *ndis_nbl;      /* optional owning NDIS NET_BUFFER_LIST */
 };
 
@@ -542,8 +561,15 @@ static __inline void kal_warn_on(uint8_t cond) {
 #define WLAN_AKM_SUITE_FT_FILS_SHA384   0x000FAC11
 #define WLAN_AKM_SUITE_OWE              0x000FAC12
 
-#ifndef WIFI_AC_MAX
-#define WIFI_AC_MAX                     4
+enum WIFI_TRAFFIC_AC {
+    WIFI_AC_VO = 0,
+    WIFI_AC_VI = 1,
+    WIFI_AC_BE = 2,
+    WIFI_AC_BK = 3,
+    WIFI_AC_MAX = 4
+};
+#ifndef WLAN_EID_VENDOR_SPECIFIC
+#define WLAN_EID_VENDOR_SPECIFIC        221
 #endif
 #ifndef LIST_SEG_MAX
 #define LIST_SEG_MAX                    32
@@ -582,6 +608,8 @@ enum ieee80211_channel_flags {
     IEEE80211_CHAN_NO_10MHZ      = 1 << 12
 };
 #define IEEE80211_CHAN_NO_HT40 (IEEE80211_CHAN_NO_HT40PLUS | IEEE80211_CHAN_NO_HT40MINUS)
+#define IEEE80211_CHAN_PASSIVE_FLAG IEEE80211_CHAN_NO_IR
+#define IEEE80211_CHAN_PASSIVE_STR  "NO_IR"
 
 enum nl80211_dfs_state {
     NL80211_DFS_USABLE,
@@ -751,12 +779,26 @@ struct wireless_dev {
     struct net_device *netdev;
 };
 
+typedef int netdev_tx_t;
+
+struct net_device_stats {
+    unsigned long rx_packets;
+    unsigned long tx_packets;
+    unsigned long rx_bytes;
+    unsigned long tx_bytes;
+    unsigned long rx_errors;
+    unsigned long tx_errors;
+    unsigned long rx_dropped;
+    unsigned long tx_dropped;
+};
+
 struct net_device {
     char name[16];
     uint8_t dev_addr_buf[6];
     uint8_t *dev_addr;
     uint8_t perm_addr[6];
     uint32_t mtu;
+    struct net_device_stats stats;
     struct wireless_dev *ieee80211_ptr;
     void *priv;
 };

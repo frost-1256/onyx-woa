@@ -290,8 +290,6 @@ void glSetHifInfo(struct GLUE_INFO *prGlueInfo, unsigned long ulCookie)
     prHif->fgIsPowerOff = false;
 
     prChipInfo->CSRBaseAddress = pAd->CsrVa;
-    prChipInfo->u4CsrOffset = 0;
-    prChipInfo->u4CsrSize = pAd->CsrLen;
 
     prMemOps->allocTxDesc    = axiAllocTxDesc;
     prMemOps->allocRxDesc    = axiAllocRxDesc;

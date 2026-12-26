@@ -287,10 +287,10 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd)
     prAdapter->chip_info = prDriverData->chip_info;
 
     /* Default WPA info: disabled/open */
-    g->rWpaInfo.u4WpaVersion     = IW_AUTH_WPA_VERSION_DISABLED;
-    g->rWpaInfo.u4AuthAlg        = IW_AUTH_ALG_OPEN_SYSTEM;
-    g->rWpaInfo.u4CipherGroup    = IW_AUTH_CIPHER_NONE;
-    g->rWpaInfo.u4CipherPairwise = IW_AUTH_CIPHER_NONE;
+    g->rWpaInfo[0].u4WpaVersion     = IW_AUTH_WPA_VERSION_DISABLED;
+    g->rWpaInfo[0].u4AuthAlg        = IW_AUTH_ALG_OPEN_SYSTEM;
+    g->rWpaInfo[0].u4CipherGroup    = IW_AUTH_CIPHER_NONE;
+    g->rWpaInfo[0].u4CipherPairwise = IW_AUTH_CIPHER_NONE;
 
     /* Default REG_INFO */
     prRegInfo = &g->rRegInfo;
@@ -746,21 +746,21 @@ static NTSTATUS onyx_ioctl_connect(struct ONYX_ADAPTER *pAd, const ONYX_CONNECT_
     RtlCopyMemory(pAd->Ssid, req->Ssid, req->SsidLen);
 
     if (req->UseWpa2) {
-        g->rWpaInfo.u4WpaVersion     = IW_AUTH_WPA_VERSION_WPA2;
-        g->rWpaInfo.u4AuthAlg        = IW_AUTH_ALG_OPEN_SYSTEM;
-        g->rWpaInfo.u4KeyMgmt        = IW_AUTH_KEY_MGMT_PSK;
-        g->rWpaInfo.u4CipherPairwise = IW_AUTH_CIPHER_CCMP;
-        g->rWpaInfo.u4CipherGroup    = IW_AUTH_CIPHER_CCMP;
-        g->rWpaInfo.fgPrivacyInvoke  = TRUE;
+        g->rWpaInfo[0].u4WpaVersion     = IW_AUTH_WPA_VERSION_WPA2;
+        g->rWpaInfo[0].u4AuthAlg        = IW_AUTH_ALG_OPEN_SYSTEM;
+        g->rWpaInfo[0].u4KeyMgmt        = IW_AUTH_KEY_MGMT_PSK;
+        g->rWpaInfo[0].u4CipherPairwise = IW_AUTH_CIPHER_CCMP;
+        g->rWpaInfo[0].u4CipherGroup    = IW_AUTH_CIPHER_CCMP;
+        g->rWpaInfo[0].fgPrivacyInvoke  = TRUE;
         authMode  = AUTH_MODE_WPA2_PSK;
         encStatus = ENUM_ENCRYPTION3_ENABLED;
     } else {
-        g->rWpaInfo.u4WpaVersion     = IW_AUTH_WPA_VERSION_DISABLED;
-        g->rWpaInfo.u4AuthAlg        = IW_AUTH_ALG_OPEN_SYSTEM;
-        g->rWpaInfo.u4KeyMgmt        = 0;
-        g->rWpaInfo.u4CipherPairwise = IW_AUTH_CIPHER_NONE;
-        g->rWpaInfo.u4CipherGroup    = IW_AUTH_CIPHER_NONE;
-        g->rWpaInfo.fgPrivacyInvoke  = FALSE;
+        g->rWpaInfo[0].u4WpaVersion     = IW_AUTH_WPA_VERSION_DISABLED;
+        g->rWpaInfo[0].u4AuthAlg        = IW_AUTH_ALG_OPEN_SYSTEM;
+        g->rWpaInfo[0].u4KeyMgmt        = 0;
+        g->rWpaInfo[0].u4CipherPairwise = IW_AUTH_CIPHER_NONE;
+        g->rWpaInfo[0].u4CipherGroup    = IW_AUTH_CIPHER_NONE;
+        g->rWpaInfo[0].fgPrivacyInvoke  = FALSE;
         authMode  = AUTH_MODE_OPEN;
         encStatus = ENUM_ENCRYPTION_DISABLED;
     }

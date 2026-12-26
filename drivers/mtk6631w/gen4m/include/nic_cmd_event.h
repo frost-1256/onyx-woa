@@ -384,7 +384,6 @@ enum NDIS_802_11_WEP_STATUS {
 #endif /* WAPI_SUPPORT */
 };
 #else
-/* Windows <ntddndis.h> already defines Ndis802_11WEPEnabled..Ndis802_11Encryption3KeyAbsent */
 enum MTK_NDIS_802_11_WEP_STATUS_EX {
 	Ndis802_11TKIPEnable           = 4,
 	Ndis802_11AESEnable            = 6,

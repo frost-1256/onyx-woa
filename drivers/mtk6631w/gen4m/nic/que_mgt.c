@@ -3099,7 +3099,7 @@ struct SW_RFB *qmHandleRxPackets(IN struct ADAPTER *prAdapter,
 					sizeof(*prRxStatus));
 				if (prCurrSwRfb->pvHeader)
 					DBGLOG_MEM8(RX, WARN,
-						prCurrSwRfb->pvHeader,
+						(uint8_t *)prCurrSwRfb->pvHeader,
 						prCurrSwRfb->u2PacketLen >
 						 32 ? 32 :
 						prCurrSwRfb->u2PacketLen);
@@ -7224,6 +7224,7 @@ uint32_t qmDumpQueueStatus(IN struct ADAPTER *prAdapter,
 
 	LOGBUF(pucBuf, u4Max, u4Len,
 		"---------------------------------\n");
+#if CFG_SUPPORT_MULTITHREAD
 	LOGBUF(pucBuf, u4Max, u4Len,
 		"CMD: Free[%u/%u] PQ[%u] CQ[%u] TCQ[%u] TCDQ[%u]\n",
 		prAdapter->rFreeCmdList.u4NumElem,
@@ -7238,6 +7239,7 @@ uint32_t qmDumpQueueStatus(IN struct ADAPTER *prAdapter,
 		CFG_TX_MAX_PKT_NUM,
 		prAdapter->rTxCtrl.rTxMgmtTxingQueue.u4NumElem,
 		prAdapter->rTxDataDoneQueue.u4NumElem);
+#endif
 
 	LOGBUF(pucBuf, u4Max, u4Len,
 		"---------------------------------\n");

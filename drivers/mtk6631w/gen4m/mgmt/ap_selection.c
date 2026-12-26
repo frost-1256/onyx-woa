@@ -263,9 +263,9 @@ const struct WFA_DESENSE_CHANNEL_LIST desenseChList[BAND_NUM] = {
 #endif
 
 uint8_t roamReasonToType[ROAMING_REASON_NUM] = {
-	[0 ... ROAMING_REASON_NUM - 1] = ROAM_TYPE_RCPI,
-	[ROAMING_REASON_TX_ERR] = ROAM_TYPE_PER,
-	[ROAMING_REASON_BEACON_TIMEOUT_TX_ERR] = ROAM_TYPE_PER,
+	ROAM_TYPE_RCPI, ROAM_TYPE_PER, ROAM_TYPE_RCPI, ROAM_TYPE_RCPI,
+	ROAM_TYPE_RCPI, ROAM_TYPE_RCPI, ROAM_TYPE_PER, ROAM_TYPE_RCPI,
+	ROAM_TYPE_RCPI, ROAM_TYPE_RCPI, ROAM_TYPE_RCPI, ROAM_TYPE_RCPI
 };
 
 #if (CFG_SUPPORT_802_11AX == 1)
@@ -1303,11 +1303,7 @@ uint16_t scanCalculateTotalScore(struct ADAPTER *prAdapter,
 		prBssDesc->fgExistBssLoadIE,
 		prBssDesc->ucChnlUtilization,
 		u2PreferenceScore,
-#if (CFG_SUPPORT_AVOID_DESENSE == 1)
-		u2AxApScore, u2TputScore, extra, fgBssInDenseRange);
-#else
 		u2AxApScore, u2TputScore, extra);
-#endif
 
 #undef TEMP_LOG_TEMPLATE
 

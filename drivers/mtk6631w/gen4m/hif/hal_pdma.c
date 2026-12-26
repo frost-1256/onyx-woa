@@ -717,7 +717,7 @@ static void halDefaultProcessTxInterrupt(IN struct ADAPTER *prAdapter)
 	union WPDMA_INT_STA_STRUCT rIntrStatus;
 	bool fgIsSetHifTxEvent = false;
 
-	rIntrStatus = (union WPDMA_INT_STA_STRUCT)prHifInfo->u4IntStatus;
+	rIntrStatus.word = prHifInfo->u4IntStatus;
 
 	if (rIntrStatus.field.tx_done & BIT(prBusInfo->tx_ring_fwdl_idx))
 		halWpdmaProcessCmdDmaDone(prAdapter->prGlueInfo,
@@ -1626,7 +1626,7 @@ static void halDefaultProcessRxInterrupt(IN struct ADAPTER *prAdapter)
 	struct GL_HIF_INFO *prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
 	union WPDMA_INT_STA_STRUCT rIntrStatus;
 
-	rIntrStatus = (union WPDMA_INT_STA_STRUCT)prHifInfo->u4IntStatus;
+	rIntrStatus.word = prHifInfo->u4IntStatus;
 	prAdapter->prGlueInfo->u8HifIntTime = sched_clock();
 
 	if (rIntrStatus.field.rx_done_1 ||

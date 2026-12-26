@@ -124,8 +124,6 @@ WIN32_CONFIG_OVERRIDES = r"""
 #define CFG_CHIP_RESET_SUPPORT 0
 #undef CFG_CHIP_RESET_HANG
 #define CFG_CHIP_RESET_HANG 0
-#undef CFG_SUPPORT_BUFFER_MODE
-#define CFG_SUPPORT_BUFFER_MODE 0
 #undef CFG_SUPPORT_DYNAMIC_PWR_LIMIT
 #define CFG_SUPPORT_DYNAMIC_PWR_LIMIT 0
 #undef CFG_SUPPORT_DYNAMIC_PWR_LIMIT_ANT_TAG
@@ -150,8 +148,6 @@ WIN32_CONFIG_OVERRIDES = r"""
 #define CFG_SUPPORT_PROC_FS 0
 #undef CFG_SUPPORT_TPENHANCE_MODE
 #define CFG_SUPPORT_TPENHANCE_MODE 0
-#undef CFG_SUPPORT_LOWLATENCY_MODE
-#define CFG_SUPPORT_LOWLATENCY_MODE 0
 #undef CFG_MET_PACKET_TRACE_SUPPORT
 #define CFG_MET_PACKET_TRACE_SUPPORT 0
 #undef CFG_MET_TAG_SUPPORT
@@ -178,10 +174,6 @@ WIN32_CONFIG_OVERRIDES = r"""
 #define CFG_SUPPORT_SNIFFER 0
 #undef CFG_SUPPORT_THERMAL_QUERY
 #define CFG_SUPPORT_THERMAL_QUERY 0
-#undef CFG_SUPPORT_DFS_MASTER
-#define CFG_SUPPORT_DFS_MASTER 0
-#undef CFG_SUPPORT_DFS
-#define CFG_SUPPORT_DFS 0
 #undef CFG_SUPPORT_MDDP_AOR
 #define CFG_SUPPORT_MDDP_AOR 0
 #undef CFG_SUPPORT_MDDP_SHM
@@ -362,25 +354,209 @@ def transform_file(rel: str, text: str) -> str:
             "\tuint8_t aucTxDescBuffer[NIC_TX_DESC_AND_PADDING_LENGTH];\n#endif",
             "\tuint8_t aucTxDescBuffer[NIC_TX_DESC_AND_PADDING_LENGTH];",
         )
+    if rel == "include/nic_cmd_event.h":
+        old_wep = (
+            "enum NDIS_802_11_WEP_STATUS {\n"
+            "\tNdis802_11WEPEnabled,\n"
+            "\tNdis802_11Encryption1Enabled = Ndis802_11WEPEnabled,\n"
+            "\tNdis802_11WEPDisabled,\n"
+            "\tNdis802_11EncryptionDisabled = Ndis802_11WEPDisabled,\n"
+            "\tNdis802_11WEPKeyAbsent,\n"
+            "\tNdis802_11Encryption1KeyAbsent = Ndis802_11WEPKeyAbsent,\n"
+            "\tNdis802_11WEPNotSupported,\n"
+            "\tNdis802_11EncryptionNotSupported = Ndis802_11WEPNotSupported,\n"
+            "\tNdis802_11TKIPEnable,\n"
+            "\tNdis802_11Encryption2Enabled = Ndis802_11TKIPEnable,\n"
+            "\tNdis802_11Encryption2KeyAbsent,\n"
+            "\tNdis802_11AESEnable,\n"
+            "\tNdis802_11Encryption3Enabled = Ndis802_11AESEnable,\n"
+            "\tNdis802_11CCMP256Enable,\n"
+            "\tNdis802_11GCMP128Enable,\n"
+            "\tNdis802_11GCMP256Enable,\n"
+            "\tNdis802_11Encryption3KeyAbsent,\n"
+            "\tNdis802_11TKIPAESMix,\n"
+            "\t/* TKIP or AES mix */\n"
+            "\tNdis802_11Encryption4Enabled = Ndis802_11TKIPAESMix,\n"
+            "\tNdis802_11Encryption4KeyAbsent,\n"
+            "\tNdis802_11GroupWEP40Enabled,\n"
+            "\tNdis802_11GroupWEP104Enabled,\n"
+            "#ifdef WAPI_SUPPORT\n"
+            "\tNdis802_11EncryptionSMS4Enabled,\t/* WPI SMS4 support */\n"
+            "#endif /* WAPI_SUPPORT */\n"
+            "};"
+        )
+        new_wep = (
+            "#ifndef _WIN32\n" + old_wep + "\n#else\n"
+            "enum MTK_NDIS_802_11_WEP_STATUS_EX {\n"
+            "\tNdis802_11TKIPEnable           = 4,\n"
+            "\tNdis802_11AESEnable            = 6,\n"
+            "\tNdis802_11CCMP256Enable        = 8,\n"
+            "\tNdis802_11GCMP128Enable        = 9,\n"
+            "\tNdis802_11GCMP256Enable        = 10,\n"
+            "\tNdis802_11TKIPAESMix           = 11,\n"
+            "\tNdis802_11Encryption4Enabled   = 11,\n"
+            "\tNdis802_11Encryption4KeyAbsent = 12,\n"
+            "\tNdis802_11GroupWEP40Enabled    = 13,\n"
+            "\tNdis802_11GroupWEP104Enabled   = 14,\n"
+            "\tNdis802_11EncryptionSMS4Enabled= 15\n"
+            "};\n#endif"
+        )
+        text = text.replace(old_wep, new_wep)
+    if rel == "gl_p2p_os.h":
+        text = text.replace("#define _GL_P2P_OS_H\n", "#define _GL_P2P_OS_H\n\n#define VENDOR_SPECIFIC_IE_LENGTH 400\n")
+    if rel == "gl_p2p_kal.h":
+        text = text.replace(
+            "#define kalP2PGCIndicateConnectionStatus(_prGlueInfo, _ucRoleIndex, \\\n"
+            "\t_prP2pConnInfo, _pucRxIEBuf, _u2RxIELen, _u2StatusReason) \\\n"
+            "\tKAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__, _prGlueInfo)",
+            "#define kalP2PGCIndicateConnectionStatus(...) \\\n"
+            "\tKAL_NEED_IMPLEMENT(__FILE__, __func__, __LINE__)",
+        )
     if rel == "chips/common/fw_dl.c":
         text = text.replace("pvFwImageMapFile +\n", "(uint8_t *)pvFwImageMapFile +\n")
         text = text.replace("pvFwImageMapFile\n\t\t\t\t\t\t\t\t+ u4Offset", "(uint8_t *)pvFwImageMapFile + u4Offset")
         text = text.replace("pvFwImageMapFile + u4Offset", "(uint8_t *)pvFwImageMapFile + u4Offset")
         text = text.replace("prFwBuffer + u4FwSize", "(uint8_t *)prFwBuffer + u4FwSize")
+        text = text.replace("offsetof(struct PATCH_FORMAT_T,\n\t\t\t\t   ucPatchImage)", "sizeof(struct PATCH_FORMAT_T)")
+        text = text.replace("offsetof(struct\n\t\t\tPATCH_FORMAT_T, ucPatchImage)", "sizeof(struct PATCH_FORMAT_T)")
     if rel == "common/wlan_lib.c":
         text = text.replace("(prEvent + prChipInfo->init_evt_rxd_size)", "((uint8_t *)prEvent + prChipInfo->init_evt_rxd_size)")
     if rel == "hif/hal_pdma.c":
         text = text.replace("RingBaseVa += u4DescSize;", "RingBaseVa = (uint8_t *)RingBaseVa + u4DescSize;")
+        text = text.replace("rIntrStatus = (union WPDMA_INT_STA_STRUCT)prHifInfo->u4IntStatus;", "rIntrStatus.word = prHifInfo->u4IntStatus;")
     if rel == "mgmt/rlm.c":
         text = text.replace("(uint8_t *)(prMsduInfo->prPacket + prMsduInfo->u2FrameLength)", "((uint8_t *)prMsduInfo->prPacket + prMsduInfo->u2FrameLength)")
+    if rel == "mgmt/p2p_func.c":
+        text = text.replace("kalMemCopy(prMsduInfo->prPacket + prMsduInfo->u2FrameLength,", "kalMemCopy((uint8_t *)prMsduInfo->prPacket + prMsduInfo->u2FrameLength,")
+    if rel == "mgmt/cnm.c":
+        text = text.replace("\tcnmIdcSwitchSapChannel(prAdapter);\n}", "\t{ extern void cnmIdcSwitchSapChannel(IN struct ADAPTER *prAdapter); cnmIdcSwitchSapChannel(prAdapter); }\n}")
+    if rel == "mgmt/qosmap.c":
+        old_dscp = (
+            "\tstatic uint8_t dscp2up[64] = {\n"
+            "\t\t[0 ... 63] = 0xFF,\n"
+            "\t\t[0] = WMM_UP_BE_INDEX,\n"
+            "\t\t[8] = WMM_UP_BK_INDEX,\n"
+            "\t\t[10] = WMM_UP_BE_INDEX,\n"
+            "\t\t[12] = WMM_UP_BE_INDEX,\n"
+            "\t\t[14] = WMM_UP_BE_INDEX,\n"
+            "\t\t[16] = WMM_UP_BE_INDEX,\n"
+            "\t\t[18] = WMM_UP_EE_INDEX,\n"
+            "\t\t[20] = WMM_UP_EE_INDEX,\n"
+            "\t\t[22] = WMM_UP_EE_INDEX,\n"
+            "\t\t[24] = WMM_UP_CL_INDEX,\n"
+            "\t\t[26] = WMM_UP_CL_INDEX,\n"
+            "\t\t[28] = WMM_UP_CL_INDEX,\n"
+            "\t\t[30] = WMM_UP_CL_INDEX,\n"
+            "\t\t[32] = WMM_UP_CL_INDEX,\n"
+            "\t\t[34] = WMM_UP_CL_INDEX,\n"
+            "\t\t[36] = WMM_UP_CL_INDEX,\n"
+            "\t\t[38] = WMM_UP_CL_INDEX,\n"
+            "\t\t[40] = WMM_UP_VI_INDEX,\n"
+            "\t\t[44] = WMM_UP_VO_INDEX,\n"
+            "\t\t[46] = WMM_UP_VO_INDEX,\n"
+            "\t\t[48] = WMM_UP_VO_INDEX,\n"
+            "\t\t[56] = WMM_UP_NC_INDEX,\n"
+            "\t};"
+        )
+        tbl = ["0xFF"] * 64
+        overrides = {
+            0: "WMM_UP_BE_INDEX", 8: "WMM_UP_BK_INDEX", 10: "WMM_UP_BE_INDEX",
+            12: "WMM_UP_BE_INDEX", 14: "WMM_UP_BE_INDEX", 16: "WMM_UP_BE_INDEX",
+            18: "WMM_UP_EE_INDEX", 20: "WMM_UP_EE_INDEX", 22: "WMM_UP_EE_INDEX",
+            24: "WMM_UP_CL_INDEX", 26: "WMM_UP_CL_INDEX", 28: "WMM_UP_CL_INDEX",
+            30: "WMM_UP_CL_INDEX", 32: "WMM_UP_CL_INDEX", 34: "WMM_UP_CL_INDEX",
+            36: "WMM_UP_CL_INDEX", 38: "WMM_UP_CL_INDEX", 40: "WMM_UP_VI_INDEX",
+            44: "WMM_UP_VO_INDEX", 46: "WMM_UP_VO_INDEX", 48: "WMM_UP_VO_INDEX",
+            56: "WMM_UP_NC_INDEX",
+        }
+        for k, v in overrides.items():
+            tbl[k] = v
+        new_dscp = "\tstatic uint8_t dscp2up[64] = {\n\t\t" + ", ".join(tbl) + "\n\t};"
+        text = text.replace(old_dscp, new_dscp)
+    if rel == "mgmt/ap_selection.c":
+        text = text.replace(
+            "uint8_t roamReasonToType[ROAMING_REASON_NUM] = {\n"
+            "\t[0 ... ROAMING_REASON_NUM - 1] = ROAM_TYPE_RCPI,\n"
+            "\t[ROAMING_REASON_TX_ERR] = ROAM_TYPE_PER,\n"
+            "\t[ROAMING_REASON_BEACON_TIMEOUT_TX_ERR] = ROAM_TYPE_PER,\n"
+            "};",
+            "uint8_t roamReasonToType[ROAMING_REASON_NUM] = {\n"
+            "\tROAM_TYPE_RCPI, ROAM_TYPE_PER, ROAM_TYPE_RCPI, ROAM_TYPE_RCPI,\n"
+            "\tROAM_TYPE_RCPI, ROAM_TYPE_RCPI, ROAM_TYPE_PER, ROAM_TYPE_RCPI,\n"
+            "\tROAM_TYPE_RCPI, ROAM_TYPE_RCPI, ROAM_TYPE_RCPI, ROAM_TYPE_RCPI\n"
+            "};",
+        )
+        text = text.replace(
+            "#if (CFG_SUPPORT_AVOID_DESENSE == 1)\n"
+            "\t\tu2AxApScore, u2TputScore, extra, fgBssInDenseRange);\n"
+            "#else\n"
+            "\t\tu2AxApScore, u2TputScore, extra);\n"
+            "#endif",
+            "\t\tu2AxApScore, u2TputScore, extra);",
+        )
     if rel == "mgmt/tkip_mic.c":
         text = text.replace("*(uint8_t *)(prSwRfb->pvHeader + 12)", "*((uint8_t *)prSwRfb->pvHeader + 12)")
         text = text.replace("*(uint8_t *)(prSwRfb->pvHeader + 13)", "*((uint8_t *)prSwRfb->pvHeader + 13)")
         text = text.replace("prSwRfb->pvHeader + 6", "(uint8_t *)prSwRfb->pvHeader + 6")
+    if rel == "nic/nic_tx.c":
+        text = text.replace(
+            "\t/* TX Commands */\n"
+            "\tif (kalGetTxPendingCmdCount(prAdapter->prGlueInfo))\n"
+            "\t\twlanTxCmdMthread(prAdapter);\n\n"
+            "\t/* Process TX data packet to HIF */\n"
+            "\tif (nicTxGetMsduPendingCnt(prAdapter) >=\n"
+            "\t    prWifiVar->u4TxIntThCount)\n"
+            "\t\tnicTxMsduQueueMthread(prAdapter);",
+            "#if CFG_SUPPORT_MULTITHREAD\n"
+            "\t/* TX Commands */\n"
+            "\tif (kalGetTxPendingCmdCount(prAdapter->prGlueInfo))\n"
+            "\t\twlanTxCmdMthread(prAdapter);\n\n"
+            "\t/* Process TX data packet to HIF */\n"
+            "\tif (nicTxGetMsduPendingCnt(prAdapter) >=\n"
+            "\t    prWifiVar->u4TxIntThCount)\n"
+            "\t\tnicTxMsduQueueMthread(prAdapter);\n"
+            "#endif",
+        )
     if rel == "nic/que_mgt.c":
         text = text.replace("prCurrSwRfb->pvHeader +=\n\t\t\t\t\t\tu2MACLen;", "prCurrSwRfb->pvHeader = (uint8_t *)prCurrSwRfb->pvHeader + u2MACLen;")
         text = text.replace("prCurrSwRfb->pvHeader +\n\t\t\t\t\t\tMAC_ADDR_LEN", "(uint8_t *)prCurrSwRfb->pvHeader + MAC_ADDR_LEN")
         text = text.replace("prSwRfb->pvHeader + prSwRfb->u2HeaderLen", "(uint8_t *)prSwRfb->pvHeader + prSwRfb->u2HeaderLen")
+        text = text.replace(
+            "DBGLOG_MEM8(RX, WARN,\n\t\t\t\t\t\tprCurrSwRfb->pvHeader,",
+            "DBGLOG_MEM8(RX, WARN,\n\t\t\t\t\t\t(uint8_t *)prCurrSwRfb->pvHeader,",
+        )
+        text = text.replace(
+            "\tLOGBUF(pucBuf, u4Max, u4Len,\n"
+            "\t\t\"CMD: Free[%u/%u] PQ[%u] CQ[%u] TCQ[%u] TCDQ[%u]\\n\",\n"
+            "\t\tprAdapter->rFreeCmdList.u4NumElem,\n"
+            "\t\tCFG_TX_MAX_CMD_PKT_NUM,\n"
+            "\t\tprAdapter->rPendingCmdQueue.u4NumElem,\n"
+            "\t\tprGlueInfo->rCmdQueue.u4NumElem,\n"
+            "\t\tprAdapter->rTxCmdQueue.u4NumElem,\n"
+            "\t\tprAdapter->rTxCmdDoneQueue.u4NumElem);\n"
+            "\tLOGBUF(pucBuf, u4Max, u4Len,\n"
+            "\t\t\"MSDU: Free[%u/%u] Pending[%u] Done[%u]\\n\",\n"
+            "\t\tprAdapter->rTxCtrl.rFreeMsduInfoList.u4NumElem,\n"
+            "\t\tCFG_TX_MAX_PKT_NUM,\n"
+            "\t\tprAdapter->rTxCtrl.rTxMgmtTxingQueue.u4NumElem,\n"
+            "\t\tprAdapter->rTxDataDoneQueue.u4NumElem);",
+            "#if CFG_SUPPORT_MULTITHREAD\n"
+            "\tLOGBUF(pucBuf, u4Max, u4Len,\n"
+            "\t\t\"CMD: Free[%u/%u] PQ[%u] CQ[%u] TCQ[%u] TCDQ[%u]\\n\",\n"
+            "\t\tprAdapter->rFreeCmdList.u4NumElem,\n"
+            "\t\tCFG_TX_MAX_CMD_PKT_NUM,\n"
+            "\t\tprAdapter->rPendingCmdQueue.u4NumElem,\n"
+            "\t\tprGlueInfo->rCmdQueue.u4NumElem,\n"
+            "\t\tprAdapter->rTxCmdQueue.u4NumElem,\n"
+            "\t\tprAdapter->rTxCmdDoneQueue.u4NumElem);\n"
+            "\tLOGBUF(pucBuf, u4Max, u4Len,\n"
+            "\t\t\"MSDU: Free[%u/%u] Pending[%u] Done[%u]\\n\",\n"
+            "\t\tprAdapter->rTxCtrl.rFreeMsduInfoList.u4NumElem,\n"
+            "\t\tCFG_TX_MAX_PKT_NUM,\n"
+            "\t\tprAdapter->rTxCtrl.rTxMgmtTxingQueue.u4NumElem,\n"
+            "\t\tprAdapter->rTxDataDoneQueue.u4NumElem);\n"
+            "#endif",
+        )
     if rel == "include/config.h":
         idx = text.rfind("#endif")
         text = text[:idx] + WIN32_CONFIG_OVERRIDES + "\n" + text[idx:]

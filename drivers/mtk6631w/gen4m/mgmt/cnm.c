@@ -1468,7 +1468,7 @@ void cnmIdcDetectHandler(IN struct ADAPTER *prAdapter,
 
 SKIP_COOL_DOWN:
 	cnmSetIdcBssIdx(prAdapter, 0);
-	cnmIdcSwitchSapChannel(prAdapter);
+	{ extern void cnmIdcSwitchSapChannel(IN struct ADAPTER *prAdapter); cnmIdcSwitchSapChannel(prAdapter); }
 }
 
 

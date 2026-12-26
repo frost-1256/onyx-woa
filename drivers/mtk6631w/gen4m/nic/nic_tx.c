@@ -2650,6 +2650,7 @@ void nicProcessTxInterrupt(IN struct ADAPTER *prAdapter)
 		return;
 	}
 
+#if CFG_SUPPORT_MULTITHREAD
 	/* TX Commands */
 	if (kalGetTxPendingCmdCount(prAdapter->prGlueInfo))
 		wlanTxCmdMthread(prAdapter);
@@ -2658,6 +2659,7 @@ void nicProcessTxInterrupt(IN struct ADAPTER *prAdapter)
 	if (nicTxGetMsduPendingCnt(prAdapter) >=
 	    prWifiVar->u4TxIntThCount)
 		nicTxMsduQueueMthread(prAdapter);
+#endif
 } /* end of nicProcessTxInterrupt() */
 
 void nicTxFreePacket(IN struct ADAPTER *prAdapter,

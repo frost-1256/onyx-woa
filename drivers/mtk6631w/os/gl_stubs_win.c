@@ -269,7 +269,7 @@ int32_t kalPerMonDestroy(struct GLUE_INFO *g) { (void)g; return 0; }
 void kalPerMonHandler(struct ADAPTER *a, unsigned long p) { (void)a; (void)p; }
 uint32_t kalPerMonGetInfo(struct ADAPTER *a, uint8_t *b, uint32_t m) { (void)a; (void)b; (void)m; return 0; }
 int32_t kalBoostCpu(struct ADAPTER *a, uint32_t t, uint32_t th) { (void)a; (void)t; (void)th; return 0; }
-int32_t kalCheckTputLoad(struct ADAPTER *a, uint32_t c, uint32_t t, int32_t p, int32_t u) { (void)a; (void)c; (void)t; (void)p; (void)u; return 0; }
+int32_t kalCheckTputLoad(struct ADAPTER *a, uint32_t c, uint32_t t, int32_t p, uint32_t u) { (void)a; (void)c; (void)t; (void)p; (void)u; return 0; }
 uint32_t kalGetCpuBoostThreshold(void) { return 0; }
 uint32_t kalGetEmiMetOffset(void) { return 0; }
 void kalSetEmiMetOffset(uint32_t off) { (void)off; }
@@ -396,3 +396,78 @@ u_int8_t kalInitIOBuffer(u_int8_t is_pre_alloc) { (void)is_pre_alloc; return TRU
 void kalUninitIOBuffer(void) {}
 void *kalAllocateIOBuffer(uint32_t u4AllocSize) { return kalMemAlloc(u4AllocSize, VIR_MEM_TYPE); }
 void kalReleaseIOBuffer(void *pvAddr, uint32_t u4Size) { kalMemFree(pvAddr, VIR_MEM_TYPE, u4Size); }
+
+void wlanDebugInit(void) {}
+uint32_t wlanSetDriverDbgLevel(IN uint32_t u4DbgIdx, IN uint32_t u4DbgMask)
+{
+    if (u4DbgIdx < DBG_MODULE_NUM) aucDebugModule[u4DbgIdx] = (uint8_t)u4DbgMask;
+    return WLAN_STATUS_SUCCESS;
+}
+uint32_t wlanGetDriverDbgLevel(IN uint32_t u4DbgIdx, OUT uint32_t *pu4DbgMask)
+{
+    if (!pu4DbgMask) return WLAN_STATUS_INVALID_DATA;
+    *pu4DbgMask = (u4DbgIdx < DBG_MODULE_NUM) ? aucDebugModule[u4DbgIdx] : 0;
+    return WLAN_STATUS_SUCCESS;
+}
+void wlanGetConfig(struct ADAPTER *prAdapter) { (void)prAdapter; }
+void wlanNvramSetState(enum ENUM_NVRAM_STATE state) { (void)state; }
+netdev_tx_t wlanHardStartXmit(struct sk_buff *prSkb, struct net_device *prDev)
+{
+    (void)prDev;
+    if (prSkb) kal_kfree_skb(prSkb);
+    return 0;
+}
+u_int8_t wextSrchDesiredWAPIIE(IN uint8_t *pucIEStart, IN int32_t i4TotalIeLen, OUT uint8_t **ppucDesiredIE)
+{
+    (void)pucIEStart; (void)i4TotalIeLen;
+    if (ppucDesiredIE) *ppucDesiredIE = NULL;
+    return FALSE;
+}
+uint32_t kalGetMfpSetting(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucBssIndex)
+{
+    (void)prGlueInfo; (void)ucBssIndex;
+    return 0;
+}
+uint8_t kalGetRsnIeMfpCap(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucBssIndex)
+{
+    (void)prGlueInfo; (void)ucBssIndex;
+    return 0;
+}
+void kalWowProcess(IN struct GLUE_INFO *prGlueInfo, uint8_t enable) { (void)prGlueInfo; (void)enable; }
+int kalExternalAuthRequest(IN struct ADAPTER *prAdapter, IN uint8_t uBssIndex) { (void)prAdapter; (void)uBssIndex; return 0; }
+void kalUpdateDeauthInfo(IN struct GLUE_INFO *prGlueInfo, IN uint8_t *pucFrameBody, IN uint32_t u4FrameBodyLen, IN uint8_t ucBssIndex)
+{
+    (void)prGlueInfo; (void)pucFrameBody; (void)u4FrameBodyLen; (void)ucBssIndex;
+}
+int8_t kalIndicateOpModeChange(struct ADAPTER *prAdapter, uint8_t ucBssIdx, uint8_t ucChannelBw, uint8_t ucTxNss, uint8_t ucRxNss)
+{
+    (void)prAdapter; (void)ucBssIdx; (void)ucChannelBw; (void)ucTxNss; (void)ucRxNss;
+    return 0;
+}
+int _kalRequestFirmware(const struct firmware **fw_entry, const char *name, struct device *dev)
+{
+    (void)name; (void)dev;
+    if (fw_entry) *fw_entry = NULL;
+    return -ENOENT;
+}
+void release_firmware(const struct firmware *fw) { (void)fw; }
+
+void list_sort(void *priv, struct list_head *head,
+    int (*cmp)(void *priv, struct list_head *a, struct list_head *b))
+{
+    struct list_head *cur, *next;
+    if (!head || list_empty(head) || head->next->next == head)
+        return;
+    cur = head->next->next;
+    while (cur != head) {
+        struct list_head *pos = cur->prev;
+        next = cur->next;
+        while (pos != head && cmp(priv, pos, cur) > 0)
+            pos = pos->prev;
+        if (pos != cur->prev) {
+            list_del(cur);
+            __list_add(cur, pos, pos->next);
+        }
+        cur = next;
+    }
+}

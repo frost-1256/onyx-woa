@@ -2862,19 +2862,19 @@ p2pFuncProbeRespUpdate(IN struct ADAPTER *prAdapter,
 			u4ProbeRespLen);
 
 	if (pucP2pIe) {
-		kalMemCopy(prMsduInfo->prPacket + prMsduInfo->u2FrameLength,
+		kalMemCopy((uint8_t *)prMsduInfo->prPacket + prMsduInfo->u2FrameLength,
 				pucP2pIe, IE_SIZE(pucP2pIe));
 		prMsduInfo->u2FrameLength += IE_SIZE(pucP2pIe);
 	}
 
 	if (pucWfdIe) {
-		kalMemCopy(prMsduInfo->prPacket + prMsduInfo->u2FrameLength,
+		kalMemCopy((uint8_t *)prMsduInfo->prPacket + prMsduInfo->u2FrameLength,
 				pucWfdIe, IE_SIZE(pucWfdIe));
 		prMsduInfo->u2FrameLength += IE_SIZE(pucWfdIe);
 	}
 
 	if (pucWpsIe) {
-		kalMemCopy(prMsduInfo->prPacket + prMsduInfo->u2FrameLength,
+		kalMemCopy((uint8_t *)prMsduInfo->prPacket + prMsduInfo->u2FrameLength,
 				pucWpsIe, IE_SIZE(pucWpsIe));
 		prMsduInfo->u2FrameLength += IE_SIZE(pucWpsIe);
 	}
@@ -6398,7 +6398,7 @@ void wfdFuncGenerateWfdIEForAssocRsp(IN struct ADAPTER *prAdapter,
 	u2EstimatedExtraIELen = prP2PInfo->u2WFDIELen;
 	if (u2EstimatedExtraIELen > 0 &&
 		u2EstimatedExtraIELen < VENDOR_SPECIFIC_IE_LENGTH) {
-		kalMemCopy(prMsduInfo->prPacket + prMsduInfo->u2FrameLength,
+		kalMemCopy((uint8_t *)prMsduInfo->prPacket + prMsduInfo->u2FrameLength,
 			prP2PInfo->aucWFDIE, u2EstimatedExtraIELen);
 		prMsduInfo->u2FrameLength += u2EstimatedExtraIELen;
 	}
