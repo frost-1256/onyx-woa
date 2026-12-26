@@ -963,7 +963,7 @@ void kalScanDone(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucBssIndex, IN uint
 enum ENUM_PARAM_MEDIA_STATE kalGetMediaStateIndicated(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucBssIndex)
 {
     (void)ucBssIndex;
-    return prGlueInfo ? prGlueInfo->eParamMediaStateIndicated : PARAM_MEDIA_STATE_DISCONNECTED;
+    return prGlueInfo ? prGlueInfo->eParamMediaStateIndicated : MEDIA_STATE_DISCONNECTED;
 }
 
 void kalSetMediaStateIndicated(IN struct GLUE_INFO *prGlueInfo,
@@ -985,7 +985,7 @@ void kalIndicateStatusAndComplete(IN struct GLUE_INFO *prGlueInfo,
 
     if (eStatus == WLAN_STATUS_MEDIA_CONNECT) {
         pAd->Associated = 1;
-        prGlueInfo->eParamMediaStateIndicated = PARAM_MEDIA_STATE_CONNECTED;
+        prGlueInfo->eParamMediaStateIndicated = MEDIA_STATE_CONNECTED;
         if (prGlueInfo->prAdapter && prGlueInfo->prAdapter->prAisBssInfo[0]) {
             struct BSS_INFO *bi = prGlueInfo->prAdapter->prAisBssInfo[0];
             RtlCopyMemory(pAd->Bssid, bi->aucBSSID, 6);
@@ -1002,7 +1002,7 @@ void kalIndicateStatusAndComplete(IN struct GLUE_INFO *prGlueInfo,
     } else if (eStatus == WLAN_STATUS_MEDIA_DISCONNECT ||
                eStatus == WLAN_STATUS_MEDIA_DISCONNECT_LOCALLY) {
         pAd->Associated = 0;
-        prGlueInfo->eParamMediaStateIndicated = PARAM_MEDIA_STATE_DISCONNECTED;
+        prGlueInfo->eParamMediaStateIndicated = MEDIA_STATE_DISCONNECTED;
         RtlZeroMemory(pAd->Bssid, 6);
         onyx_log_printf("MEDIA DISCONNECT (0x%x)\n", eStatus);
         onyx_ndis_indicate_link(pAd, FALSE);

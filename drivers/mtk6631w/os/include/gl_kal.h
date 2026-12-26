@@ -24,6 +24,9 @@ extern int g_u4WlanInitFlag;
 #define PERF_MON_DISABLE_BIT    (1)
 #define PERF_MON_STOP_BIT       (2)
 #define PERF_MON_RUNNING_BIT    (3)
+#define PERF_MON_UPDATE_INTERVAL (1000)
+#define PERF_MON_TP_MAX_THRESHOLD (10)
+#define OID_HDLR_REC_NUM        (5)
 
 enum ENUM_SPIN_LOCK_CATEGORY_E {
     SPIN_LOCK_FSM = 0,

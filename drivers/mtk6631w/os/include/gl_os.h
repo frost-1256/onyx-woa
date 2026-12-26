@@ -76,6 +76,7 @@ extern u_int8_t fgIsBusAccessFailed;
 #define GLUE_GET_PKT_ETHER_DEST_ADDR(_p) ((uint8_t *)(((struct sk_buff *)(_p))->data))
 
 #define GLUE_MAC_ADDR_LEN               6
+#define MAX_UEVENT_LEN                  64
 
 struct ONYX_ADAPTER;
 
@@ -105,12 +106,6 @@ struct GL_IO_REQ {
     uint32_t rStatus;
     uint32_t u4Flag;
     uint8_t  ucBssIndex;
-};
-
-struct NET_INTERFACE_INFO {
-    struct net_device *prNetDev;
-    uint8_t ucBssIndex;
-    void *pvNetInterface;
 };
 
 struct GL_PRIVATE_INFO {

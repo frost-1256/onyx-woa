@@ -273,8 +273,8 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd)
     g->prDev = &pAd->PlatDev.dev;
     g->u4InfType = MT_DEV_INF_AXI;
     g->ePowerState = ParamDeviceStateD0;
-    g->eParamMediaStateIndicated = PARAM_MEDIA_STATE_DISCONNECTED;
-    g->arNetInterfaceInfo[0].prNetDev = &pAd->NetDev;
+    g->eParamMediaStateIndicated = MEDIA_STATE_DISCONNECTED;
+    g->arNetInterfaceInfo[0].pvNetInterface = &pAd->NetDev;
     g->arNetInterfaceInfo[0].ucBssIndex = 0;
 
     pAd->InitStage = 20;
@@ -299,8 +299,6 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd)
     prRegInfo->u4SdBlockSize  = 512;
     prRegInfo->u4SdBusWidth   = 4;
     prRegInfo->u4SdClockRate  = 50000000;
-    prRegInfo->u4Enable5GBand = 1;
-    prRegInfo->u2CountryCode  = 0x4A50; /* "JP" */
 
     pAd->InitStage = 30;
     glSetHifInfo(g, 0);
@@ -313,7 +311,8 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd)
     }
 
     pAd->InitStage = 40;
-    wlanSetDriverDbgLevel(DBG_ALL_MODULE_IDX, DBG_CLASS_ERROR | DBG_CLASS_WARN | DBG_CLASS_STATE | DBG_CLASS_INFO);
+    for (int i = 0; i < DBG_MODULE_NUM; i++)
+        aucDebugModule[i] = DBG_CLASS_ERROR | DBG_CLASS_WARN | DBG_CLASS_STATE;
 
     /* Start main_thread before wlanAdapterStart so FW events/timers can run if needed */
     kalSetHalted(FALSE);
@@ -419,7 +418,7 @@ static NDIS_STATUS OnyxInitializeEx(NDIS_HANDLE MiniportAdapterHandle,
         goto fail;
     }
 
-    resList = &InitParams->AllocatedResources->List[0].PartialResourceList;
+    resList = InitParams->AllocatedResources;
     for (ULONG i = 0; i < resList->Count; i++) {
         PCM_PARTIAL_RESOURCE_DESCRIPTOR d = &resList->PartialDescriptors[i];
         if (d->Type == CmResourceTypeMemory) {
@@ -462,7 +461,7 @@ static NDIS_STATUS OnyxInitializeEx(NDIS_HANDLE MiniportAdapterHandle,
     RtlZeroMemory(&intrChar, sizeof(intrChar));
     intrChar.Header.Type = NDIS_OBJECT_TYPE_MINIPORT_INTERRUPT;
     intrChar.Header.Revision = NDIS_MINIPORT_INTERRUPT_REVISION_1;
-    intrChar.Header.Size = NDIS_SIZEOF_MINIPORT_INTERRUPT_REVISION_1;
+    intrChar.Header.Size = sizeof(NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS);
     intrChar.InterruptHandler = OnyxIsr;
     intrChar.InterruptDpcHandler = OnyxIsrDpc;
     intrChar.DisableInterruptHandler = OnyxDisableInterruptEx;
@@ -563,7 +562,7 @@ static VOID OnyxHaltEx(NDIS_HANDLE MiniportAdapterContext, NDIS_HALT_ACTION Halt
             g->hMainThread = NULL;
         }
         if (g->prAdapter) {
-            wlanAdapterStop(g->prAdapter);
+            wlanAdapterStop(g->prAdapter, FALSE);
             wlanAdapterDestroy(g->prAdapter);
             g->prAdapter = NULL;
         }
@@ -780,8 +779,8 @@ static NTSTATUS onyx_ioctl_connect(struct ONYX_ADAPTER *pAd, const ONYX_CONNECT_
                                  ? (uint32_t)(2407 + req->Channel * 5)
                                  : (uint32_t)(5000 + req->Channel * 5);
     }
-    rConn.u4IeLength = req->RsnIeLen;
-    rConn.pucIe = (req->RsnIeLen > 0) ? (uint8_t *)req->RsnIe : NULL;
+    rConn.u4IesLen = req->RsnIeLen;
+    rConn.pucIEs = (req->RsnIeLen > 0) ? (uint8_t *)req->RsnIe : NULL;
 
     onyx_log_printf("IOCTL: CONNECT ssid='%.*s' wpa2=%u ch=%u\n",
                     (int)req->SsidLen, req->Ssid, (unsigned)req->UseWpa2, (unsigned)req->Channel);
@@ -807,7 +806,7 @@ static NTSTATUS onyx_ioctl_add_key(struct ONYX_ADAPTER *pAd, const ONYX_ADD_KEY_
     RtlCopyMemory(rKey.arBSSID, req->Bssid, 6);
     RtlCopyMemory(rKey.aucKeyMaterial, req->KeyData, req->KeyLen);
     RtlCopyMemory(&rKey.rKeyRSC, req->Rsc, 8);
-    rKey.u4Cipher = (req->Cipher == 1) ? WLAN_CIPHER_SUITE_TKIP : WLAN_CIPHER_SUITE_CCMP;
+    rKey.ucCipher = (req->Cipher == 1) ? CIPHER_SUITE_TKIP : CIPHER_SUITE_CCMP;
 
     rStatus = kalIoctl(pAd->prGlueInfo, wlanoidSetAddKey, &rKey, sizeof(rKey), FALSE, FALSE, TRUE, &qlen);
     onyx_log_printf("IOCTL: ADD_KEY idx=%u pw=%u len=%u rc=0x%x\n",

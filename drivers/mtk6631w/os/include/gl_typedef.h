@@ -46,7 +46,24 @@ typedef uint32_t OS_SYSTIME;
 typedef int32_t (*probe_card)(void *pvData, void *pvDriverData);
 typedef void (*remove_card)(void);
 
-#define __KAL_INLINE__              static __inline
+/* gen4m uses `union LARGE_INTEGER` / `union ULARGE_INTEGER` (distinct from WDM `union _LARGE_INTEGER`) */
+union LARGE_INTEGER {
+    struct {
+        uint32_t LowPart;
+        int32_t  HighPart;
+    } u;
+    int64_t QuadPart;
+};
+
+union ULARGE_INTEGER {
+    struct {
+        uint32_t LowPart;
+        uint32_t HighPart;
+    } u;
+    uint64_t QuadPart;
+};
+
+#define __KAL_INLINE__              __inline
 #define __KAL_ATTRIB_PACKED__
 #define __KAL_ATTRIB_ALIGN_4__
 
