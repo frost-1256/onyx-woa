@@ -45,6 +45,7 @@ struct ONYX_ADAPTER {
     volatile LONG Running;
     volatile LONG Paused;
     volatile LONG Halting;
+    volatile LONG IrqArmed;
     volatile LONG InitStage;
     ULONG         InitError;
     ULONG         FwLoaded;

@@ -317,6 +317,11 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
         glSetHifInfo(g, 0);
         if (prAdapter->chip_info->asicCapInit)
             prAdapter->chip_info->asicCapInit(prAdapter);
+        /* asicCapInit sets CONN_HIF_ON_IRQ_ENA=1; re-mask until FW is downloaded! */
+        writel(0U, (uint8_t *)pAd->CsrVa + 0x7008U);
+        (void)readl((uint8_t *)pAd->CsrVa + 0x7008U);
+        g->ulFlag = 0;
+        prAdapter->fgIsFwOwn = TRUE;
         prAdapter->rWifiFemCfg.u2WifiPath = (WLAN_FLAG_2G4_WF0 | WLAN_FLAG_5G_WF0 |
                                              WLAN_FLAG_2G4_WF1 | WLAN_FLAG_5G_WF1);
         for (int i = 0; i < DBG_MODULE_NUM; i++)
@@ -333,11 +338,33 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
     prAdapter = g->prAdapter;
     prRegInfo = &g->rRegInfo;
 
-    /* Stage 2: Start main_thread */
+    /* Stage 2: Full synchronous wlanAdapterStart (DRV_OWN + WPDMA init + FW download + NIC ready)
+     * Runs BEFORE onyx_main_thread and with IRQ disarmed so polling FW download has zero races! */
+    if (!pAd->FwLoaded) {
+        pAd->InitStage = 50;
+        pAd->IrqArmed = 0;
+        prAdapter->fgIsFwOwn = TRUE;
+        onyx_log_printf("STAGE 50: calling wlanAdapterStart() (FW download + NIC init)...\n");
+        rStatus = wlanAdapterStart(prAdapter, prRegInfo, FALSE);
+        if (rStatus != WLAN_STATUS_SUCCESS) {
+            onyx_log_printf("STAGE 50: wlanAdapterStart FAILED rc=0x%08x\n", rStatus);
+            pAd->InitError = rStatus;
+            return STATUS_DEVICE_NOT_READY;
+        }
+        pAd->FwLoaded = 1;
+        pAd->InitStage = 70;
+        onyx_log_printf("STAGE 70: wlanAdapterStart SUCCESS! ChipID=0x%04x\n", prAdapter->chip_info->chip_id);
+    }
+
+    if (maxStage <= 2)
+        return STATUS_SUCCESS;
+
+    /* Stage 3: Start onyx_main_thread, arm HW IRQ, configure regdom & MAC */
     if (!g->hMainThread) {
-        pAd->InitStage = 40;
-        onyx_log_printf("STAGE 40: PsCreateSystemThread(onyx_main_thread)...\n");
+        pAd->InitStage = 80;
+        onyx_log_printf("STAGE 80: starting onyx_main_thread & arming IRQ...\n");
         kalSetHalted(FALSE);
+        g->ulFlag = 0;
         InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
         st = PsCreateSystemThread(&g->hMainThread, THREAD_ALL_ACCESS, &oa, NULL, NULL,
                                   onyx_main_thread, g);
@@ -345,26 +372,9 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
             onyx_log_printf("INIT: PsCreateSystemThread failed 0x%08x\n", (unsigned)st);
             return st;
         }
-        onyx_log_printf("STAGE 40: DONE!\n");
+        pAd->IrqArmed = 1;
+        halEnableInterrupt(prAdapter);
     }
-
-    if (maxStage <= 2)
-        return STATUS_SUCCESS;
-
-    /* Stage 3: Full wlanAdapterStart (DRV_OWN + WPDMA init + FW download + NIC ready) */
-    pAd->InitStage = 50;
-    prAdapter->fgIsFwOwn = TRUE;
-    onyx_log_printf("STAGE 50: calling wlanAdapterStart() (FW download + NIC init)...\n");
-    rStatus = wlanAdapterStart(prAdapter, prRegInfo, FALSE);
-    if (rStatus != WLAN_STATUS_SUCCESS) {
-        onyx_log_printf("STAGE 50: wlanAdapterStart FAILED rc=0x%08x\n", rStatus);
-        pAd->InitError = rStatus;
-        return STATUS_DEVICE_NOT_READY;
-    }
-
-    pAd->FwLoaded = 1;
-    pAd->InitStage = 70;
-    onyx_log_printf("STAGE 70: wlanAdapterStart SUCCESS! ChipID=0x%04x\n", prAdapter->chip_info->chip_id);
 
     rlmDomainSendInfoToFirmware(prAdapter);
 

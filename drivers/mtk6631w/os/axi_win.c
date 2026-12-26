@@ -387,7 +387,7 @@ void glUnregisterBus(remove_card pfRemove)
 void enable_irq(unsigned int irq)
 {
     (void)irq;
-    if (g_pOnyxAdapter && g_pOnyxAdapter->CsrVa) {
+    if (g_pOnyxAdapter && g_pOnyxAdapter->CsrVa && g_pOnyxAdapter->IrqArmed) {
         writel(1U, (uint8_t *)g_pOnyxAdapter->CsrVa + 0x7008U); /* CONN_HIF_ON_IRQ_ENA */
         KeMemoryBarrier();
     }
@@ -415,7 +415,8 @@ BOOLEAN onyx_axi_isr(struct ONYX_ADAPTER *pAd)
         (void)readl((uint8_t *)pAd->CsrVa + 0x7008U);
     }
 
-    if (!prGlueInfo || !prGlueInfo->prAdapter)
+    if (!pAd || !pAd->IrqArmed || !prGlueInfo || !prGlueInfo->prAdapter ||
+        !prGlueInfo->prAdapter->fgIsFwDownloaded)
         return FALSE;
 
     InterlockedIncrement(&pAd->IrqCount);
