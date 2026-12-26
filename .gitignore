@@ -1,6 +1,8 @@
 # Proprietary Windows ISO/WIM images, extracted partitions, registry hives, and build outputs
 out/
 hv/build/
+edk2/
+uboot-build/
 __pycache__/
 *.iso
 *.wim

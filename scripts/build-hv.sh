@@ -11,7 +11,8 @@ W64=(--target=aarch64-none-elf -mcpu=cortex-a53 -mstrict-align -ffreestanding -f
 
 OBJS=()
 for f in hv_entry.S hv_fb.c hv_mmu.c hv_smp.c hv_stage2.c hv_vgic.c hv_xhci.c hv_vsdhci.c \
-         hv_timer.c hv_mali.c hv_osk.c hv_gt9110.c hv_vtouch_xhci.c hv_main.c; do
+         hv_timer.c hv_cpufreq.c hv_vbus.c hv_ec.c hv_accel.c hv_audio.c hv_mali.c hv_osk.c \
+         hv_gt9110.c hv_vtouch_xhci.c hv_main.c; do
   o="$ROOT/hv/build/${f%.*}.o"
   "$CC" "${W64[@]}" -c "$ROOT/hv/$f" -o "$o"
   OBJS+=("$o")

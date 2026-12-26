@@ -17,7 +17,7 @@ static inline void wr8(uint64_t a, uint32_t v) { *(volatile uint8_t *)a = (uint8
 #endif
 
 /* ---- hv_timer.c: CNTHP (INTID 26) shared by several users ---- */
-enum { HV_TMR_VSDHCI = 0, HV_TMR_TOUCH = 1, HV_TMR_COUNT };
+enum { HV_TMR_VSDHCI = 0, HV_TMR_TOUCH = 1, HV_TMR_THERMAL = 2, HV_TMR_ACCEL = 3, HV_TMR_AUDIO = 4, HV_TMR_COUNT };
 void hv_timer_init(void);
 void hv_timer_arm(uint32_t slot, uint32_t us);
 void hv_timer_cancel(uint32_t slot);
@@ -46,9 +46,75 @@ int  hv_vtouch_mmio(struct hv_regs *regs, uint64_t ipa, uint32_t esr);
 void hv_vtouch_frame(const struct vt_frame *f);
 void hv_vtouch_toggle_mode(void);
 void hv_vtouch_key_report(uint8_t mod, uint8_t key);
+void hv_vtouch_consumer(uint8_t bits);
+void hv_vtouch_sysctrl(uint8_t bits);
+void hv_vtouch_accel(int16_t mg_x, int16_t mg_y, int16_t mg_z);
+void hv_vtouch_audio_timer(void);
+void hv_vtouch_audio_diag(uint32_t *cfg_ok, uint32_t *db_cnt, uint32_t *last_trb, uint32_t *last_err);
 
 /* ---- hv_osk.c: EL2 always-on-top DISP_OVL0 Layer 3 on-screen keyboard ---- */
 void hv_osk_init(void);
 void hv_osk_set_ready(int ready);
 void hv_osk_filter(struct vt_frame *f);
+void hv_osk_refresh_bar(void);
+void hv_osk_refresh_bar_locked(void);
+
+/* ---- hv_cpufreq.c: EL2 2.0 GHz boost, thermal throttle, & shared PWRAP ---- */
+int      hv_pwrap_read(uint16_t adr, uint16_t *out);
+int      hv_pwrap_write(uint16_t adr, uint16_t val);
+int      hv_pwrap_update(uint16_t adr, uint16_t mask, uint16_t val);
+void     hv_cpufreq_init(void);
+void     hv_cpufreq_timer(void);
+uint32_t hv_cpufreq_get_mhz(void);
+int32_t  hv_cpufreq_get_temp_c(void);
+void     hv_cpufreq_set_standby(int standby);
+
+/* ---- hv_vbus.c: Safe default-OFF toggleable USB-C OTG 5V VBUS & shared I2C0 ---- */
+enum { HV_VBUS_OFF = 0, HV_VBUS_ON = 1, HV_VBUS_BLOCKED_EXT5V = 2 };
+void hv_vbus_init(void);
+int  hv_vbus_toggle(void);
+void hv_vbus_off(void);
+int  hv_vbus_get_state(void);
+int  hv_vbus_poll(void);
+int  hv_i2c0_rd_n(uint8_t dev, uint8_t reg, uint8_t *buf, uint32_t len);
+int  hv_i2c0_rd(uint8_t dev, uint8_t reg, uint8_t *val);
+int  hv_i2c0_wr_n(uint8_t dev, const uint8_t *buf, uint32_t len);
+int  hv_i2c0_wr(uint8_t dev, uint8_t reg, uint8_t val);
+int  hv_i2c0_upd(uint8_t dev, uint8_t reg, uint8_t mask, uint8_t val);
+
+/* ---- hv_ec.c: EL2 Platform EC (ACPI Battery/AC + MT6370 WLED Backlight) ---- */
+void     hv_ec_init(void);
+int      hv_ec_poll(void);
+int      hv_ec_mmio(struct hv_regs *regs, uint64_t ipa, uint32_t esr);
+void     hv_ec_set_bl_raw(uint32_t raw);
+void     hv_ec_set_bl_pct(uint32_t pct);
+void     hv_ec_step_bl(int32_t delta_pct);
+uint32_t hv_ec_get_bat_pct(void);
+uint32_t hv_ec_get_ac_online(void);
+uint32_t hv_ec_get_bl_pct(void);
+
+/* ---- hv_accel.c: MC3416 3-axis accelerometer on I2C2 (0x4C) ---- */
+void hv_accel_init(void);
+void hv_accel_timer(void);
+void hv_accel_get_xyz(int16_t *x, int16_t *y, int16_t *z, uint32_t *ready);
+
+/* ---- hv_audio.c: MT8168 AFE DL1 + MT6357 Codec (48 kHz 16-bit Stereo) ---- */
+enum { HV_AUD_OUT_SPK = 0, HV_AUD_OUT_HP = 1 };
+void     hv_audio_init(void);
+void     hv_audio_start(void);
+void     hv_audio_stop(void);
+void     hv_audio_shutdown(void);
+int      hv_audio_can_accept(uint32_t bytes);
+void     hv_audio_write(const uint8_t *pcm, uint32_t len);
+void     hv_audio_set_mute(uint32_t mute);
+uint32_t hv_audio_get_mute(void);
+void     hv_audio_set_vol(int16_t db88);
+int16_t  hv_audio_get_vol(void);
+uint32_t hv_audio_toggle_output(void);
+uint32_t hv_audio_get_output(void);
+uint32_t hv_audio_is_streaming(void);
+uint32_t hv_audio_get_rx_pkts(void);
+uint32_t hv_audio_get_nz_pkts(void);
+uint32_t hv_audio_get_boot_delta(void);
+void     hv_audio_diag_beep(void);
 #endif

@@ -56,8 +56,11 @@ void hv_timer_irq(void)
     program();
     hv_unlock(&t_lock);
     /* These take their device lock and usually arm the timer again */
-    if (due & (1U << HV_TMR_VSDHCI)) hv_vsdhci_timer_irq();
-    if (due & (1U << HV_TMR_TOUCH))  hv_gt9110_timer();
+    if (due & (1U << HV_TMR_VSDHCI))  hv_vsdhci_timer_irq();
+    if (due & (1U << HV_TMR_TOUCH))   hv_gt9110_timer();
+    if (due & (1U << HV_TMR_THERMAL)) hv_cpufreq_timer();
+    if (due & (1U << HV_TMR_ACCEL))   hv_accel_timer();
+    if (due & (1U << HV_TMR_AUDIO))   hv_vtouch_audio_timer();
 }
 
 void hv_timer_init(void)

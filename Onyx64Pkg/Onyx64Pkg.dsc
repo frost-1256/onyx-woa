@@ -3,7 +3,7 @@
   PLATFORM_GUID                  = 4f4e5958-3634-4152-4d36-345545464902
   PLATFORM_VERSION               = 0.1
   DSC_SPECIFICATION              = 0x0001001A
-  OUTPUT_DIRECTORY               = /home/spring/onyx-win10x/out/edk2-build
+  OUTPUT_DIRECTORY               = Build/Onyx64Pkg
   SUPPORTED_ARCHITECTURES        = AARCH64
   BUILD_TARGETS                  = DEBUG|RELEASE|NOOPT
   SKUID_IDENTIFIER               = DEFAULT
@@ -183,6 +183,10 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdResetOnMemoryTypeInformationChange|FALSE
   gEfiMdeModulePkgTokenSpaceGuid.PcdDriverHealthConfigureForm|{ 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }
 
+  # SMBIOS 3.0 (required for ARM64 Windows CPU/Memory/System identification)
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSmbiosVersion|0x0300
+  gEfiMdeModulePkgTokenSpaceGuid.PcdSmbiosEntryPointProvideMethod|0x2
+
   # Shell settings
   gEfiShellPkgTokenSpaceGuid.PcdShellLibAutoInitialize|FALSE
   gEfiMdePkgTokenSpaceGuid.PcdUefiLibMaxPrintBufferSize|8000
@@ -232,10 +236,12 @@
   MdeModulePkg/Universal/Console/TerminalDxe/TerminalDxe.inf
   MdeModulePkg/Universal/SerialDxe/SerialDxe.inf
 
-  # ACPI 5.0 (Windows RT 8.1)
+  # ACPI 5.0 & SMBIOS 3.0
   MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
   MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
   Onyx64Pkg/Drivers/OnyxAcpiDxe/OnyxAcpiDxe.inf
+  MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
+  Onyx64Pkg/Drivers/OnyxSmbiosDxe/OnyxSmbiosDxe.inf
 
   # Storage, USB Host, microSD & FAT32
   Onyx64Pkg/Drivers/OnyxMsdc1Dxe/OnyxMsdc1Dxe.inf

@@ -37,11 +37,9 @@
 #define TOP_CFG7_CLR 0x100000B8ULL
 #define IFR_CG3_CLR  0x100010C4ULL          /* bit 25 = I2C1 clock on */
 #define GPIO         0x10005000ULL
-#define WACS2_CMD    0x1000DC20ULL
-#define WACS2_RDATA  0x1000DC24ULL
-#define WACS2_VLDCLR 0x1000DC28ULL
 #define VLDO28_CON0  0x1B32U
 #define VLDO28_ANA   0x1C24U                /* [9:8] 1 = 2.8 V, 3 = 3.0 V */
+#define MT6357_TOPSTATUS 0x0024U            /* active-low: bit 1 = PWRKEY, bit 3 = HOMEKEY (Vol-) */
 #define KP_MEM1      0x10010004ULL          /* bit 0 = 0 while Volume Up is held */
 
 #define PIN_RST     4U
@@ -62,8 +60,13 @@
 enum { S_OFF, S_POWER, S_RST_HIGH, S_INT_FREE, S_ID, S_POLL, S_STATUS, S_POINT, S_CLEAR };
 
 static struct {
-    uint32_t st, addr, errors, waited, volup;
+    uint32_t st, addr, errors, waited, combo;
     uint32_t rlen, want, got;               /* transfer in flight; contacts in this frame, read so far */
+    uint32_t btn_div;
+    uint8_t  btn_mask;                      /* bit 0 = Vol+, bit 1 = Vol- */
+    uint8_t  pwr_down;                      /* physical Power button currently held */
+    uint8_t  pwr_long_sent;                 /* long-press power-down already emitted */
+    uint32_t pwr_ticks;                     /* 32 ms ticks Power button has been held */
     uint64_t t0;
     struct vt_frame f;
     uint32_t down;                          /* contacts in the last delivered frame */
@@ -79,22 +82,9 @@ static void pin_out(uint32_t pin, uint32_t high)
     wr32(GPIO + 0x144U, 1U << pin);
 }
 
-static int pmic_read(uint32_t adr, uint32_t *v)
-{
-    if (!poll32(WACS2_RDATA, 7U << 16, 0, 1000)) return 0;
-    wr32(WACS2_CMD, (adr >> 1) << 16);
-    if (!poll32(WACS2_RDATA, 7U << 16, 6U << 16, 1000)) return 0;
-    *v = rd32(WACS2_RDATA) & 0xFFFFU;
-    wr32(WACS2_VLDCLR, 1U);
-    return 1;
-}
-
 static void pmic_update(uint32_t adr, uint32_t mask, uint32_t val)
 {
-    uint32_t v;
-    if (!pmic_read(adr, &v) || (v & mask) == val) return;
-    if (!poll32(WACS2_RDATA, 7U << 16, 0, 1000)) return;
-    wr32(WACS2_CMD, (1U << 31) | ((adr >> 1) << 16) | (v & ~mask & 0xFFFFU) | val);
+    hv_pwrap_update((uint16_t)adr, (uint16_t)mask, (uint16_t)val);
 }
 
 /* ---------- I2C1, FIFO mode, up to 8 bytes each way ---------- */
@@ -174,6 +164,16 @@ static void add_point(const uint8_t *p)                     /* id, x (LE), y (LE
 
 static void deliver(void)
 {
+    /* Ignore accidental touches while display backlight is off (Modern Standby) */
+    if (hv_ec_get_bl_pct() == 0U) {
+        g.f.n = 0;
+        if (g.down) {
+            g.f.time = (uint32_t)(hv_cntpct() / 1300U);
+            hv_vtouch_frame(&g.f);
+            g.down = 0;
+        }
+        return;
+    }
     g.f.time = (uint32_t)(hv_cntpct() / 1300U);
     hv_osk_filter(&g.f);
     if (g.f.n || g.down) hv_vtouch_frame(&g.f);
@@ -196,10 +196,62 @@ static void failed(void)
     next(S_POWER, 1000000U);                                /* reset the chip, one try per second */
 }
 
-static void check_volup(void)
+/* Poll physical Vol+ (KP_MEM1 bit 0), Vol- (MT6357 bit 3), and Power (MT6357 bit 1) every ~32 ms */
+static void check_buttons(void)
 {
-    if (rd32(KP_MEM1) & 1U) { g.volup = 0; return; }        /* must be seen released once first */
-    if (++g.volup == VOLUP_HOLD) hv_vtouch_toggle_mode();
+    if ((++g.btn_div & 3U) != 0U) return;
+
+    uint8_t cur = 0U;
+    uint8_t pwr = 0U;
+    if ((rd32(KP_MEM1) & 1U) == 0U) cur |= 0x01U;           /* Volume Up */
+    uint16_t top = 0xFFFFU;
+    if (hv_pwrap_read(MT6357_TOPSTATUS, &top)) {
+        if ((top & (1U << 3)) == 0U) cur |= 0x02U;          /* Volume Down */
+        if ((top & (1U << 1)) == 0U) pwr = 1U;              /* Power Button (PWRKEY) */
+    }
+
+    if (cur != g.btn_mask) {
+        g.btn_mask = cur;
+        /* Send HID Consumer Control (bit 0 = Vol+, bit 1 = Vol-); suppress during 2-key combo */
+        hv_vtouch_consumer((cur == 0x03U) ? 0U : cur);
+    }
+
+    /* Physical Power button: short press -> Sleep/Wake (Modern Standby), 2.5s hold -> Power Down */
+    if (pwr) {
+        if (!g.pwr_down) {
+            g.pwr_down = 1U;
+            g.pwr_ticks = 0U;
+            g.pwr_long_sent = 0U;
+        } else if (!g.pwr_long_sent && ++g.pwr_ticks >= 78U) { /* ~2.5 s */
+            g.pwr_long_sent = 1U;
+            hv_vtouch_sysctrl(0x01U);                       /* System Power Down */
+            hv_vtouch_sysctrl(0x00U);
+        }
+    } else if (g.pwr_down) {
+        g.pwr_down = 0U;
+        if (!g.pwr_long_sent) {
+            if (hv_ec_get_bl_pct() == 0U) {
+                /* Screen is asleep: wake Windows Modern Standby + USB host */
+                hv_vtouch_sysctrl(0x04U);                   /* System Wake Up */
+                hv_vtouch_sysctrl(0x00U);
+                hv_vtouch_key_report(0x02U, 0x00U);         /* harmless LShift tap to ensure display wake */
+                hv_vtouch_key_report(0x00U, 0x00U);
+            } else {
+                /* Screen is awake: enter Windows Modern Standby (Sleep) */
+                hv_vtouch_sysctrl(0x02U);                   /* System Sleep */
+                hv_vtouch_sysctrl(0x00U);
+            }
+        }
+        g.pwr_ticks = 0U;
+        g.pwr_long_sent = 0U;
+    }
+
+    /* Hold Vol+ AND Vol- together for 2 s to toggle touch <-> mouse fallback */
+    if (cur == 0x03U) {
+        if (++g.combo == (VOLUP_HOLD / 4U)) hv_vtouch_toggle_mode();
+    } else {
+        g.combo = 0U;
+    }
 }
 
 static void touch_step(void)
@@ -238,7 +290,7 @@ static void touch_step(void)
         i2c_start(GT_STATUS, 0U, S_CLEAR);
         break;
     case S_POLL:
-        check_volup();
+        check_buttons();
         g.t0 = hv_cntpct();
         g.f.n = 0;
         i2c_start(GT_STATUS, 8U, S_STATUS);                 /* status and all of contact 0 at once */
@@ -289,7 +341,7 @@ void hv_gt9110_timer(void)
 void hv_gt9110_start(void)
 {
     if (g.st != S_OFF) return;
-    g.errors = 0; g.volup = 0x80000000U; g.down = 0; g.f.n = 0;
+    g.errors = 0; g.combo = 0x80000000U; g.btn_div = 0; g.btn_mask = 0; g.down = 0; g.f.n = 0;
     hv_osk_set_ready(1);
     next(S_POWER, 1000U);
 }

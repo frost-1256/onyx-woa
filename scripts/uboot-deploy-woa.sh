@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Deploy onyx-woa-hv.bin (and optionally ONYX64_EFI.fd / onyx.dtb) directly onto
+# microSD FAT32 ESP (mmc 1:1 /woa/) via U-Boot fastboot fatwrite, then boot WoA!
+set -euo pipefail
+
+WOA_ROOT=/home/spring/onyx-woa
+FB="${FB:-$(command -v fastboot || echo /home/spring/.nix-profile/bin/fastboot)}"
+HV="$WOA_ROOT/out/onyx-woa-hv.bin"
+FD="$WOA_ROOT/out/ONYX64_EFI.fd"
+DTB="$WOA_ROOT/out/onyx.dtb"
+MALI_DIR="$WOA_ROOT/out/maliwddm-arm64/maliwddm"
+UPDATE_ALL=0
+UPDATE_MALI=0
+DO_BOOT=1
+
+for arg in "$@"; do
+  case "$arg" in
+    --all)     UPDATE_ALL=1 ;;
+    --mali)    UPDATE_MALI=1 ;;
+    --no-boot) DO_BOOT=0 ;;
+    *) echo "Usage: $0 [--all] [--mali] [--no-boot]" >&2; exit 2 ;;
+  esac
+done
+
+[ -f "$HV" ] || { echo "Missing $HV" >&2; exit 1; }
+
+echo "=== Waiting for onyx U-Boot fastboot (18d1:4ee0) ==="
+s=$(date +%s)
+until grep -lq 4ee0 /sys/bus/usb/devices/*/idProduct 2>/dev/null; do
+  [ $(($(date +%s) - s)) -lt 300 ] || { echo "Timed out waiting for U-Boot fastboot" >&2; exit 1; }
+  sleep 1
+done
+sleep 1
+echo "Found U-Boot fastboot!"
+
+deploy_file() {
+  local src="$1" dst="$2"
+  local sz
+  sz=$(printf '0x%x' "$(stat -c%s "$src")")
+  echo "=== Writing $dst ($sz) to mmc 1:1 ==="
+  "$FB" stage "$src"
+  "$FB" oem run:"fatwrite mmc 1:1 0x60400000 $dst $sz"
+}
+
+"$FB" oem run:"mmc dev 1"
+deploy_file "$HV" "/woa/onyx-woa-hv.bin"
+if [ "$UPDATE_ALL" -eq 1 ]; then
+  [ -f "$FD" ]  && deploy_file "$FD"  "/woa/ONYX64_EFI.fd"
+  [ -f "$DTB" ] && deploy_file "$DTB" "/woa/onyx.dtb"
+fi
+if [ "$UPDATE_MALI" -eq 1 ] && [ -d "$MALI_DIR" ]; then
+  "$FB" oem run:"fatmkdir mmc 1:1 /mali" || true
+  deploy_file "$MALI_DIR/maliwddm.sys" "/mali/maliwddm.sys"
+  deploy_file "$MALI_DIR/wddm-mali-g52-test.cer" "/mali/mali.cer"
+  TMP_BAT=$(mktemp)
+  cat <<'EOF' | sed 's/$/\r/' > "$TMP_BAT"
+@echo off
+setlocal
+certutil -addstore Root S:\mali\mali.cer
+certutil -addstore TrustedPublisher S:\mali\mali.cer
+set TGT=maliwddm_a.sys
+reg query HKLM\SYSTEM\CurrentControlSet\Services\maliwddm /v ImagePath | find /i "maliwddm_a.sys" >nul && set TGT=maliwddm_b.sys
+set DST=C:\Windows\System32\drivers\%TGT%
+echo Installing to %DST% ...
+copy /Y S:\mali\maliwddm.sys "%DST%"
+if errorlevel 1 (
+  echo COPY FAILED! Run this script from Administrator cmd!
+  pause
+  exit /b 1
+)
+reg add HKLM\SYSTEM\CurrentControlSet\Services\maliwddm /v ImagePath /t REG_EXPAND_SZ /d "\SystemRoot\System32\drivers\%TGT%" /f
+if errorlevel 1 (
+  echo REG UPDATE FAILED!
+  pause
+  exit /b 1
+)
+echo SUCCESS! Switched maliwddm ImagePath to %TGT%
+echo Rebooting in 3 seconds...
+shutdown /r /t 3
+EOF
+  deploy_file "$TMP_BAT" "/mali/update.bat"
+  rm -f "$TMP_BAT"
+  "$FB" oem run:"fatls mmc 1:1 /mali"
+fi
+
+echo "=== Verifying /woa/ on mmc 1:1 ==="
+"$FB" oem run:"fatls mmc 1:1 /woa"
+
+if [ "$DO_BOOT" -eq 1 ]; then
+  echo "=== Booting Windows 10 ARM64 via run boot_woa ==="
+  timeout 6 "$FB" oem run:"run boot_woa" || true
+fi

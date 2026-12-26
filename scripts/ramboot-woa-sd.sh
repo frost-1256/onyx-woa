@@ -7,7 +7,7 @@ WOA_ROOT=/home/spring/onyx-woa
 FB=/home/spring/.nix-profile/bin/fastboot
 HV="$WOA_ROOT/out/onyx-woa-hv.bin"
 FD="$WOA_ROOT/out/ONYX64_EFI.fd"
-DTB=/home/spring/onyx-unixnu/uefi-onyx/Resources/DTBs/onyx.dtb
+DTB="$WOA_ROOT/out/onyx.dtb"
 
 [ -f "$HV" ]  || { echo "Missing $HV"; exit 1; }
 [ -f "$FD" ]  || { echo "Missing $FD"; exit 1; }

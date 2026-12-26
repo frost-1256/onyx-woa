@@ -1,0 +1,475 @@
+/*
+ * hv_cpufreq.c - MT8168 EL2 CPU 2.0 GHz boost (ARMPLL + MT6357 VPROC/VSRAM_PROC)
+ *                and MT8365 thermal controller (0x1100B000) auto-throttling.
+ *
+ * LK boots Cortex-A53 cluster0 at 1400 MHz / 0.800 V. Here we safely track
+ * VSRAM_PROC + VPROC up to 1.125 V / 1.025 V (keeping 100..200 mV headroom per
+ * mediatek-cpufreq mt2701_platform_data), switch MCUCFG 0x102007C0 temporarily
+ * to MAINPLL (1092 MHz), reprogram ARMPLL to 2001 MHz, and switch back to ARMPLL.
+ *
+ * A 2-second EL2 timer (HV_TMR_THERMAL) monitors all 3 on-die thermal sensors
+ * (eFUSE calibrated @ 0x11C50180) and drops to 1400 MHz / 0.800 V at >= 75 C
+ * (restoring 2001 MHz at <= 68 C).
+ */
+#include "hv_vtouch.h"
+
+#ifndef HV_QEMU_TEST
+
+/* PMIC Wrap WACS2 */
+#define PWRAP_WACS2_CMD         0x1000DC20ULL
+#define PWRAP_WACS2_RDATA       0x1000DC24ULL
+#define PWRAP_WACS2_VLDCLR      0x1000DC28ULL
+
+/* MT6357 VPROC & VSRAM_PROC (518750 + sel * 6250 uV; sel in [6:0] per patch 0044) */
+#define MT6357_VPROC_DBG0       0x14A2U     /* readback [6:0] */
+#define MT6357_VPROC_ELR0       0x14AAU     /* write    [6:0] */
+#define MT6357_VSRAM_PROC_DBG0  0x19CCU     /* readback [14:8] */
+#define MT6357_VSRAM_CON0       0x19FAU     /* write    [6:0] */
+
+#define VOLT_BASE_UV            518750U
+#define VOLT_STEP_UV            6250U
+#define VOLT_MIN_SHIFT_UV       100000U
+#define VOLT_MAX_SHIFT_UV       200000U
+#define VOLT_SRAM_MAX_UV        1150000U
+
+#define VPROC_2001_UV           1025000U    /* sel 81 (0x51), VSRAM = 1.125 V (sel 97) */
+#define VPROC_1400_UV           800000U     /* sel 45 (0x2D), VSRAM = 0.900 V (sel 61) */
+
+/* APMIXEDSYS ARMPLL & MAINPLL */
+#define APMIXED_BASE            0x1000C000ULL
+#define APM_MAINPLL_CON0        0x1000C228ULL
+#define APM_ARMPLL_CON0         0x1000C30CULL
+#define APM_ARMPLL_CON1         0x1000C310ULL
+#define APM_TS_CON0             0x1000C600ULL
+#define APM_TS_CON1_OFF         0x0604U
+
+/* ARMPLL_CON1 values (26 MHz ref, 22-bit PCW, 8 int / 14 frac bits, postdiv [26:24], chg bit 31) */
+#define ARMPLL_CON1_2001MHZ     ((1U << 31) | (0U << 24) | 0x133D89U) /* pd=1 -> 2000.999 MHz */
+#define ARMPLL_CON1_1400MHZ     ((1U << 31) | (1U << 24) | 0x1AEC4EU) /* pd=2 -> 1399.999 MHz */
+
+/* MCUCFG cluster0 mux: [10:9] 0=clk26m, 1=armpll, 2=mainpll (1092 MHz), 3=univpll_d2 */
+#define MCUCFG_BUS_PLL_DIV      0x102007C0ULL
+
+/* INFRACFG clock gates (write 1 to CLR = enable) */
+#define IFR_CG2_CLR             0x10001084ULL   /* bit 10 = CLK_IFR_THERM */
+#define IFR_CG3_CLR             0x1000108CULL   /* bit 10 = CLK_IFR_AUXADC, bit 14 = AUXADC_MD */
+
+/* AUXADC & Thermal controller */
+#define AUXADC_BASE             0x11001000ULL
+#define AUXADC_CON1_SET_OFF     0x008U
+#define AUXADC_CON1_CLR_OFF     0x00CU
+#define AUXADC_DATA_CH11_OFF    (0x014U + 11U * 4U)
+
+#define THERM_BASE              0x1100B000ULL
+#define TEMP_MONCTL0            (THERM_BASE + 0x000U)
+#define TEMP_MONCTL1            (THERM_BASE + 0x004U)
+#define TEMP_MONCTL2            (THERM_BASE + 0x008U)
+#define TEMP_MONIDET0           (THERM_BASE + 0x014U)
+#define TEMP_MONIDET1           (THERM_BASE + 0x018U)
+#define TEMP_MSRCTL0            (THERM_BASE + 0x038U)
+#define TEMP_AHBPOLL            (THERM_BASE + 0x040U)
+#define TEMP_AHBTO              (THERM_BASE + 0x044U)
+#define TEMP_ADCPNP0            (THERM_BASE + 0x048U)
+#define TEMP_ADCPNP1            (THERM_BASE + 0x04CU)
+#define TEMP_ADCPNP2            (THERM_BASE + 0x050U)
+#define TEMP_ADCMUX             (THERM_BASE + 0x054U)
+#define TEMP_ADCEN              (THERM_BASE + 0x060U)
+#define TEMP_PNPMUXADDR         (THERM_BASE + 0x064U)
+#define TEMP_ADCMUXADDR         (THERM_BASE + 0x068U)
+#define TEMP_ADCENADDR          (THERM_BASE + 0x074U)
+#define TEMP_ADCVALIDADDR       (THERM_BASE + 0x078U)
+#define TEMP_ADCVOLTADDR        (THERM_BASE + 0x07CU)
+#define TEMP_RDCTRL             (THERM_BASE + 0x080U)
+#define TEMP_ADCVALIDMASK       (THERM_BASE + 0x084U)
+#define TEMP_ADCVOLTAGESHIFT    (THERM_BASE + 0x088U)
+#define TEMP_ADCWRITECTRL       (THERM_BASE + 0x08CU)
+#define TEMP_MSR0               (THERM_BASE + 0x090U)
+#define TEMP_MSR1               (THERM_BASE + 0x094U)
+#define TEMP_MSR2               (THERM_BASE + 0x098U)
+
+#define EFUSE_THERM_0           0x11C50180ULL
+#define EFUSE_THERM_1           0x11C50184ULL
+#define MT8365_CALI_VAL         164
+
+#define THM_POLL_US             2000000U    /* 2 seconds */
+#define THM_THROTTLE_MC         75000       /* 75.0 C -> drop to 1400 MHz */
+#define THM_RESTORE_MC          68000       /* 68.0 C -> restore 2001 MHz */
+
+static struct {
+    hv_lock_t lock;
+    uint32_t  cur_mhz;
+    uint32_t  cur_vproc_uv;
+    uint32_t  cur_vsram_uv;
+    int32_t   last_temp_c;
+    uint32_t  thermal_ready;
+    uint32_t  standby;
+    int32_t   adc_ge;
+    int32_t   degc_cali;
+    int32_t   o_slope;
+    int32_t   vts[3];
+} cf;
+
+static hv_lock_t pwrap_lock;
+
+static void udelay(uint32_t us)
+{
+    uint64_t end = hv_cntpct() + (uint64_t)us * 13ULL;
+    while (hv_cntpct() < end) {
+        __asm__ volatile("yield");
+    }
+}
+
+int hv_pwrap_read(uint16_t adr, uint16_t *out)
+{
+    int ok = 0;
+    hv_lock(&pwrap_lock);
+    if (poll32(PWRAP_WACS2_RDATA, 7U << 16, 0U, 5000U)) {
+        wr32(PWRAP_WACS2_CMD, ((uint32_t)(adr >> 1)) << 16);
+        if (poll32(PWRAP_WACS2_RDATA, 7U << 16, 6U << 16, 5000U)) {
+            *out = (uint16_t)(rd32(PWRAP_WACS2_RDATA) & 0xFFFFU);
+            wr32(PWRAP_WACS2_VLDCLR, 1U);
+            ok = 1;
+        }
+    }
+    hv_unlock(&pwrap_lock);
+    return ok;
+}
+
+int hv_pwrap_write(uint16_t adr, uint16_t val)
+{
+    int ok = 0;
+    hv_lock(&pwrap_lock);
+    if (poll32(PWRAP_WACS2_RDATA, 7U << 16, 0U, 5000U)) {
+        wr32(PWRAP_WACS2_CMD, (1U << 31) | (((uint32_t)(adr >> 1)) << 16) | val);
+        ok = 1;
+    }
+    hv_unlock(&pwrap_lock);
+    return ok;
+}
+
+int hv_pwrap_update(uint16_t adr, uint16_t mask, uint16_t val)
+{
+    int ok = 0;
+    hv_lock(&pwrap_lock);
+    if (poll32(PWRAP_WACS2_RDATA, 7U << 16, 0U, 5000U)) {
+        wr32(PWRAP_WACS2_CMD, ((uint32_t)(adr >> 1)) << 16);
+        if (poll32(PWRAP_WACS2_RDATA, 7U << 16, 6U << 16, 5000U)) {
+            uint16_t old = (uint16_t)(rd32(PWRAP_WACS2_RDATA) & 0xFFFFU);
+            wr32(PWRAP_WACS2_VLDCLR, 1U);
+            uint16_t next = (uint16_t)((old & ~mask) | (val & mask));
+            if (next == old) {
+                ok = 1;
+            } else if (poll32(PWRAP_WACS2_RDATA, 7U << 16, 0U, 5000U)) {
+                wr32(PWRAP_WACS2_CMD, (1U << 31) | (((uint32_t)(adr >> 1)) << 16) | next);
+                ok = 1;
+            }
+        }
+    }
+    hv_unlock(&pwrap_lock);
+    return ok;
+}
+
+static int pwrap_read(uint16_t adr, uint16_t *out) { return hv_pwrap_read(adr, out); }
+static int pwrap_update(uint16_t adr, uint16_t mask, uint16_t val) { return hv_pwrap_update(adr, mask, val); }
+
+static uint16_t uv_to_sel(uint32_t uv)
+{
+    if (uv <= VOLT_BASE_UV) return 0U;
+    uint32_t sel = (uv - VOLT_BASE_UV + VOLT_STEP_UV - 1U) / VOLT_STEP_UV;
+    if (sel > 0x7FU) sel = 0x7FU;
+    return (uint16_t)sel;
+}
+
+static uint32_t sel_to_uv(uint16_t sel)
+{
+    return VOLT_BASE_UV + (uint32_t)(sel & 0x7FU) * VOLT_STEP_UV;
+}
+
+static int set_vproc_tracking(uint32_t target_vproc_uv)
+{
+    uint32_t target_vsram = target_vproc_uv + VOLT_MIN_SHIFT_UV;
+    if (target_vsram > VOLT_SRAM_MAX_UV) target_vsram = VOLT_SRAM_MAX_UV;
+
+    uint32_t cur_p = cf.cur_vproc_uv;
+    uint32_t cur_s = cf.cur_vsram_uv;
+
+    for (uint32_t step = 0; step < 12U; ++step) {
+        if (cur_p == target_vproc_uv && cur_s == target_vsram) {
+            cf.cur_vproc_uv = cur_p;
+            cf.cur_vsram_uv = cur_s;
+            return 1;
+        }
+
+        if (cur_p <= target_vproc_uv) {
+            /* Ramp UP: raise VSRAM first, then VPROC */
+            uint32_t next_s = cur_p + VOLT_MAX_SHIFT_UV;
+            if (next_s > target_vsram) next_s = target_vsram;
+            if (!pwrap_update(MT6357_VSRAM_CON0, 0x007FU, uv_to_sel(next_s))) return 0;
+            udelay(50U);
+            cur_s = next_s;
+
+            uint32_t next_p = (next_s >= VOLT_SRAM_MAX_UV) ? target_vproc_uv : (next_s - VOLT_MIN_SHIFT_UV);
+            if (next_p > target_vproc_uv) next_p = target_vproc_uv;
+            if (!pwrap_update(MT6357_VPROC_ELR0, 0x007FU, uv_to_sel(next_p))) return 0;
+            udelay(50U);
+            cur_p = next_p;
+        } else {
+            /* Ramp DOWN: lower VPROC first, then VSRAM */
+            uint32_t next_p = (cur_s > VOLT_MAX_SHIFT_UV) ? (cur_s - VOLT_MAX_SHIFT_UV) : target_vproc_uv;
+            if (next_p < target_vproc_uv) next_p = target_vproc_uv;
+            if (!pwrap_update(MT6357_VPROC_ELR0, 0x007FU, uv_to_sel(next_p))) return 0;
+            udelay(50U);
+            cur_p = next_p;
+
+            uint32_t next_s = cur_p + VOLT_MIN_SHIFT_UV;
+            if (next_s > VOLT_SRAM_MAX_UV) next_s = VOLT_SRAM_MAX_UV;
+            if (next_s < target_vsram) next_s = target_vsram;
+            if (!pwrap_update(MT6357_VSRAM_CON0, 0x007FU, uv_to_sel(next_s))) return 0;
+            udelay(50U);
+            cur_s = next_s;
+        }
+    }
+
+    cf.cur_vproc_uv = cur_p;
+    cf.cur_vsram_uv = cur_s;
+    return (cur_p == target_vproc_uv);
+}
+
+static void mcu_set_mux(uint32_t parent)
+{
+    uint32_t v = rd32(MCUCFG_BUS_PLL_DIV);
+    v = (v & ~(3U << 9)) | ((parent & 3U) << 9);
+    wr32(MCUCFG_BUS_PLL_DIV, v);
+    hv_dsb();
+    __asm__ volatile("isb");
+}
+
+static int set_cpu_opp_locked(uint32_t mhz, uint32_t con1, uint32_t vproc_uv)
+{
+    if (cf.cur_mhz == mhz) return 1;
+    if ((rd32(APM_MAINPLL_CON0) & 1U) == 0U || (rd32(APM_ARMPLL_CON0) & 1U) == 0U) {
+        return 0;
+    }
+
+    /* Ensure voltage is high enough BEFORE raising frequency */
+    if (vproc_uv > cf.cur_vproc_uv) {
+        if (!set_vproc_tracking(vproc_uv)) return 0;
+        cf.cur_vproc_uv = vproc_uv;
+        uint32_t s = vproc_uv + VOLT_MIN_SHIFT_UV;
+        cf.cur_vsram_uv = (s > VOLT_SRAM_MAX_UV) ? VOLT_SRAM_MAX_UV : s;
+    }
+
+    /* Switch cluster0 to MAINPLL (1092 MHz), reprogram ARMPLL, wait 30 us, switch back */
+    mcu_set_mux(2U);
+    wr32(APM_ARMPLL_CON1, con1);
+    hv_dsb();
+    udelay(30U);
+    mcu_set_mux(1U);
+
+    /* Lower voltage AFTER frequency has dropped */
+    if (vproc_uv < cf.cur_vproc_uv) {
+        if (set_vproc_tracking(vproc_uv)) {
+            cf.cur_vproc_uv = vproc_uv;
+            uint32_t s = vproc_uv + VOLT_MIN_SHIFT_UV;
+            cf.cur_vsram_uv = (s > VOLT_SRAM_MAX_UV) ? VOLT_SRAM_MAX_UV : s;
+        }
+    }
+
+    cf.cur_mhz = mhz;
+    return 1;
+}
+
+static void thermal_hw_init(void)
+{
+    /* Defaults if eFUSE uncalibrated */
+    cf.adc_ge = 512;
+    cf.degc_cali = 40;
+    cf.o_slope = 0;
+    cf.vts[0] = cf.vts[1] = cf.vts[2] = 260;
+
+    uint32_t b0 = rd32(EFUSE_THERM_0);
+    uint32_t b1 = rd32(EFUSE_THERM_1);
+    if (b0 & 1U) {
+        cf.adc_ge    = (int32_t)((b1 >> 22) & 0x3FFU);
+        cf.vts[0]    = (int32_t)((b0 >> 17) & 0x1FFU);
+        cf.vts[1]    = (int32_t)((b0 >> 8)  & 0x1FFU);
+        cf.vts[2]    = (int32_t)(b1 & 0x1FFU);
+        cf.degc_cali = (int32_t)((b0 >> 1)  & 0x3FU);
+        int32_t slope = (int32_t)((b0 >> 26) & 0x3FU);
+        if (((b1 >> 9) & 1U) && ((b0 >> 7) & 1U)) slope = -slope;
+        cf.o_slope = slope;
+    }
+
+    /* Ungate thermal & AUXADC clocks */
+    wr32(IFR_CG2_CLR, 1U << 10);
+    wr32(IFR_CG3_CLR, (1U << 10) | (1U << 14));
+    hv_dsb();
+
+    /* Turn on APMIXEDSYS thermal sensor buffer */
+    clr32(APM_TS_CON0, 3U << 28);
+    hv_dsb();
+    udelay(200U);
+
+    /* Configure MT8365 thermal controller bank 0 (TS1..TS3 on AUXADC ch 11) */
+    wr32(TEMP_MONCTL1, 12U);                        /* 46.54 us period unit */
+    wr32(TEMP_MONCTL2, (1U << 16) | 429U);          /* filter 1, sensor interval 20 ms */
+    wr32(TEMP_AHBPOLL, 768U);
+    wr32(TEMP_MSRCTL0, 0U);
+    wr32(TEMP_AHBTO, 0xFFFFFFFFU);
+    wr32(TEMP_MONIDET0, 0U);
+    wr32(TEMP_MONIDET1, 0U);
+
+    wr32(TEMP_ADCMUX, 1U << 11);
+    wr32(TEMP_ADCMUXADDR, (uint32_t)(AUXADC_BASE + AUXADC_CON1_CLR_OFF));
+    wr32(TEMP_PNPMUXADDR, (uint32_t)(APMIXED_BASE + APM_TS_CON1_OFF));
+    wr32(TEMP_ADCEN, 1U << 11);
+    wr32(TEMP_ADCENADDR, (uint32_t)(AUXADC_BASE + AUXADC_CON1_SET_OFF));
+    wr32(TEMP_ADCVALIDADDR, (uint32_t)(AUXADC_BASE + AUXADC_DATA_CH11_OFF));
+    wr32(TEMP_ADCVOLTADDR, (uint32_t)(AUXADC_BASE + AUXADC_DATA_CH11_OFF));
+    wr32(TEMP_RDCTRL, 0U);
+    wr32(TEMP_ADCVALIDMASK, (1U << 5) | 12U);
+    wr32(TEMP_ADCVOLTAGESHIFT, 0U);
+    wr32(TEMP_ADCWRITECTRL, 1U << 1);               /* ADC_MUX_WRITE */
+
+    wr32(TEMP_ADCPNP0, 0U);
+    wr32(TEMP_ADCPNP1, 1U);
+    wr32(TEMP_ADCPNP2, 2U);
+    wr32(TEMP_MONCTL0, 0x7U);                       /* enable TS1..TS3 */
+    hv_dsb();
+
+    cf.thermal_ready = 1U;
+}
+
+static int32_t raw_to_mcelsius(int sensno, uint32_t raw_reg)
+{
+    int32_t raw = (int32_t)(raw_reg & 0xFFFU);
+    int32_t denom1 = MT8365_CALI_VAL + cf.o_slope;
+    int32_t denom2 = 10000 + cf.adc_ge;
+    if (denom1 <= 0 || denom2 <= 0) return 0;
+
+    int32_t tmp = 203450520 << 3;
+    tmp /= denom1;
+    tmp /= denom2;
+    tmp *= (raw - cf.vts[sensno] - 3350);
+    tmp >>= 3;
+    return cf.degc_cali * 500 - tmp;
+}
+
+static int32_t thermal_read_max_mc(void)
+{
+    static const uint64_t msr[3] = { TEMP_MSR0, TEMP_MSR1, TEMP_MSR2 };
+    int32_t max_mc = -100000;
+    for (int i = 0; i < 3; ++i) {
+        uint32_t r = rd32(msr[i]) & 0xFFFU;
+        if (r == 0U || r == 0xFFFU) continue;
+        int32_t mc = raw_to_mcelsius(i, r);
+        if (mc > -20000 && mc < 130000 && mc > max_mc) max_mc = mc;
+    }
+    return max_mc;
+}
+
+void hv_cpufreq_init(void)
+{
+    uint16_t vp_raw = 0, vs_raw = 0;
+    uint32_t cur_p = VPROC_1400_UV, cur_s = VPROC_1400_UV + VOLT_MIN_SHIFT_UV;
+
+    if (pwrap_read(MT6357_VPROC_DBG0, &vp_raw)) {
+        cur_p = sel_to_uv(vp_raw & 0x7FU);
+    }
+    if (pwrap_read(MT6357_VSRAM_PROC_DBG0, &vs_raw)) {
+        cur_s = sel_to_uv((vs_raw >> 8) & 0x7FU);
+    }
+    if (cur_p < 650000U || cur_p > 1200000U) cur_p = VPROC_1400_UV;
+    if (cur_s < 750000U || cur_s > 1250000U) cur_s = cur_p + VOLT_MIN_SHIFT_UV;
+
+    cf.cur_vproc_uv = cur_p;
+    cf.cur_vsram_uv = cur_s;
+    cf.cur_mhz = 1400U;
+    cf.last_temp_c = 0;
+
+    thermal_hw_init();
+
+    int ok = set_cpu_opp_locked(2001U, ARMPLL_CON1_2001MHZ, VPROC_2001_UV);
+
+    /* Wait 25 ms so the first thermal sample lands before banner print */
+    udelay(25000U);
+    int32_t mc = thermal_read_max_mc();
+    if (mc > -20000) cf.last_temp_c = mc / 1000;
+
+    if (ok) {
+        hv_puts(COL_GREEN, "  [EL2] CPU boosted to 2001 MHz (VPROC=1.025V VSRAM=1.125V) T=");
+        hv_putdec(COL_WHITE, (uint64_t)(cf.last_temp_c > 0 ? cf.last_temp_c : 0));
+        hv_puts(COL_WHITE, "C\n");
+    } else {
+        hv_puts(COL_YELLOW, "  [EL2] WARN: CPU 2001 MHz boost skipped (keeping 1400 MHz)\n");
+    }
+
+    hv_timer_arm(HV_TMR_THERMAL, THM_POLL_US);
+}
+
+void hv_cpufreq_timer(void)
+{
+    int changed = 0;
+    hv_lock(&cf.lock);
+    if (cf.thermal_ready) {
+        int32_t mc = thermal_read_max_mc();
+        if (mc > -20000 && mc < 130000) {
+            int32_t tc = mc / 1000;
+            if (tc != cf.last_temp_c) {
+                cf.last_temp_c = tc;
+                changed = 1;
+            }
+            if (mc >= THM_THROTTLE_MC && cf.cur_mhz > 1400U) {
+                set_cpu_opp_locked(1400U, ARMPLL_CON1_1400MHZ, VPROC_1400_UV);
+                changed = 1;
+            } else if (!cf.standby && mc <= THM_RESTORE_MC && cf.cur_mhz < 2001U) {
+                set_cpu_opp_locked(2001U, ARMPLL_CON1_2001MHZ, VPROC_2001_UV);
+                changed = 1;
+            }
+        }
+    }
+    hv_unlock(&cf.lock);
+
+    /* Also poll OTG VBUS boost health & Platform EC battery telemetry */
+    if (hv_vbus_poll()) changed = 1;
+    if (hv_ec_poll())   changed = 1;
+    if (changed) hv_osk_refresh_bar();
+
+    hv_timer_arm(HV_TMR_THERMAL, THM_POLL_US);
+}
+
+uint32_t hv_cpufreq_get_mhz(void)
+{
+    return cf.cur_mhz ? cf.cur_mhz : 1400U;
+}
+
+int32_t hv_cpufreq_get_temp_c(void)
+{
+    return cf.last_temp_c;
+}
+
+void hv_cpufreq_set_standby(int standby)
+{
+    uint32_t want = standby ? 1U : 0U;
+    hv_lock(&cf.lock);
+    if (cf.standby != want) {
+        cf.standby = want;
+        if (want && cf.cur_mhz > 1400U) {
+            set_cpu_opp_locked(1400U, ARMPLL_CON1_1400MHZ, VPROC_1400_UV);
+        } else if (!want && cf.cur_mhz < 2001U && cf.last_temp_c < 75) {
+            set_cpu_opp_locked(2001U, ARMPLL_CON1_2001MHZ, VPROC_2001_UV);
+        }
+    }
+    hv_unlock(&cf.lock);
+}
+
+#else
+int  hv_pwrap_read(uint16_t adr, uint16_t *out) { (void)adr; *out = 0; return 0; }
+int  hv_pwrap_write(uint16_t adr, uint16_t val) { (void)adr; (void)val; return 0; }
+int  hv_pwrap_update(uint16_t adr, uint16_t mask, uint16_t val) { (void)adr; (void)mask; (void)val; return 0; }
+void hv_cpufreq_init(void) {}
+void hv_cpufreq_timer(void) {}
+uint32_t hv_cpufreq_get_mhz(void) { return 2001U; }
+int32_t hv_cpufreq_get_temp_c(void) { return 42; }
+void hv_cpufreq_set_standby(int standby) { (void)standby; }
+#endif

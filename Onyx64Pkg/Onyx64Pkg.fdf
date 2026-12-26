@@ -56,6 +56,8 @@ READ_LOCK_STATUS   = TRUE
   INF MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
   INF MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
   INF Onyx64Pkg/Drivers/OnyxAcpiDxe/OnyxAcpiDxe.inf
+  INF MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
+  INF Onyx64Pkg/Drivers/OnyxSmbiosDxe/OnyxSmbiosDxe.inf
 
   INF Onyx64Pkg/Drivers/OnyxMsdc1Dxe/OnyxMsdc1Dxe.inf
   INF Onyx64Pkg/Drivers/OnyxUsbHostDxe/OnyxUsbHostDxe.inf

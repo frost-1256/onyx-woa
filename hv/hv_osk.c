@@ -26,19 +26,42 @@
 #define BTN_X1          792U
 #define BTN_Y1          52U
 
-/* Bottom OSK panel geometry (800 x 400 px) */
+/* Bottom OSK panel geometry (800 x 448 px: 48 px status/VBUS bar + 400 px keyboard) */
+#define OSK_BAR_Y0      832U
 #define OSK_Y0          880U
 #define OSK_ROW_Y0      888U
 #define OSK_ROW_H       72U
 #define OSK_ROW_STEP    78U
 
+/* Utility bar buttons inside the opened OSK header (y = 836..876) */
+#define BL_DN_X0        266U
+#define BL_DN_X1        304U
+#define BL_LBL_X0       308U
+#define BL_LBL_X1       388U
+#define BL_UP_X0        392U
+#define BL_UP_X1        430U
+#define AUD_X0          436U
+#define AUD_X1          512U
+#define RST_X0          518U
+#define RST_X1          598U
+#define VBUS_X0         604U
+#define VBUS_Y0         836U
+#define VBUS_X1         796U
+#define VBUS_Y1         876U
+
 /* Colors (0xAARRGGBB; strictly 0x00000000 transparent or 0xFFxxxxxx opaque) */
 #define C_TRANS         0x00000000U
 #define C_PANEL_BG      0xFF101520U
+#define C_BAR_BG        0xFF0B101AU
 #define C_ACCENT        0xFF4CC9F0U
 #define C_ACCENT_DIM    0xFF667788U
 #define C_BTN_OFF       0xFF1A2436U
 #define C_BTN_ON        0xFF1E6FA8U
+#define C_VBUS_ON       0xFF166B44U
+#define C_VBUS_ERR      0xFF8A222CU
+#define C_AMBER         0xFFFFB74DU
+#define C_GREEN_BD      0xFF4ADE80U
+#define C_RED_BD        0xFFF87171U
 #define C_KEY_BG        0xFF232C3DU
 #define C_KEY_SPEC      0xFF1B2332U
 #define C_KEY_SF10      0xFF7A4414U
@@ -155,6 +178,7 @@ static struct {
     uint8_t  mod_latch;
     uint8_t  held_mod;
     uint8_t  held_key;
+    uint8_t  rst_arm;
     int32_t  grab_id;
     int32_t  active_key;
 } osk;
@@ -260,10 +284,107 @@ static void draw_key(uint32_t idx, int pressed)
     draw_label_centered(k->x0, y0, k->x1, y1, label, C_TEXT);
 }
 
+static uint32_t fmt_u32(char *dst, uint32_t v)
+{
+    char tmp[12];
+    uint32_t n = 0;
+    if (v == 0U) {
+        dst[0] = '0';
+        return 1U;
+    }
+    while (v && n < 12U) {
+        tmp[n++] = (char)('0' + (v % 10U));
+        v /= 10U;
+    }
+    for (uint32_t i = 0; i < n; ++i) dst[i] = tmp[n - 1U - i];
+    return n;
+}
+
+static void draw_utility_bar(void)
+{
+    fill_rect(0U, OSK_BAR_Y0, HV_FB_W, OSK_Y0, C_BAR_BG);
+    fill_rect(0U, OSK_BAR_Y0, HV_FB_W, OSK_BAR_Y0 + 2U, C_ACCENT);
+
+    /* Left: live CPU frequency / SoC temperature / battery percentage */
+    char info[32];
+    uint32_t p = 0;
+    uint32_t mhz = hv_cpufreq_get_mhz();
+    int32_t tc = hv_cpufreq_get_temp_c();
+    uint32_t bat = hv_ec_get_bat_pct();
+    uint32_t ac = hv_ec_get_ac_online();
+
+    p += fmt_u32(info + p, mhz);
+    info[p++] = 'M';
+    if (tc > 0 && tc < 150) {
+        info[p++] = ' ';
+        p += fmt_u32(info + p, (uint32_t)tc);
+        info[p++] = 'C';
+    }
+    if (bat > 0U) {
+        info[p++] = ' ';
+        p += fmt_u32(info + p, bat);
+        info[p++] = '%';
+        if (ac) info[p++] = '+';
+    }
+    info[p] = '\0';
+    uint32_t info_col = (mhz < 2000U || tc >= 75) ? C_AMBER : C_ACCENT;
+    draw_label_centered(4U, OSK_BAR_Y0 + 2U, BL_DN_X0 - 4U, OSK_Y0, info, info_col);
+
+    /* Middle: MT6370 hardware backlight [-] BLxxx% [+] */
+    fill_rect(BL_DN_X0, VBUS_Y0, BL_DN_X1, VBUS_Y1, C_KEY_SPEC);
+    draw_border(BL_DN_X0, VBUS_Y0, BL_DN_X1, VBUS_Y1, 2U, C_KEY_BORDER);
+    draw_label_centered(BL_DN_X0, VBUS_Y0, BL_DN_X1, VBUS_Y1, "-", C_TEXT);
+
+    char bls[12];
+    uint32_t bp = 0;
+    bls[bp++] = 'B';
+    bp += fmt_u32(bls + bp, hv_ec_get_bl_pct());
+    bls[bp++] = '%'; bls[bp] = '\0';
+    draw_label_centered(BL_LBL_X0, VBUS_Y0, BL_LBL_X1, VBUS_Y1, bls, C_TEXT);
+
+    fill_rect(BL_UP_X0, VBUS_Y0, BL_UP_X1, VBUS_Y1, C_KEY_SPEC);
+    draw_border(BL_UP_X0, VBUS_Y0, BL_UP_X1, VBUS_Y1, 2U, C_KEY_BORDER);
+    draw_label_centered(BL_UP_X0, VBUS_Y0, BL_UP_X1, VBUS_Y1, "+", C_TEXT);
+
+    /* Audio output toggle: [SPK] <-> [HP] (green + '*' while Windows streams audio) */
+    uint32_t hp = (hv_audio_get_output() == HV_AUD_OUT_HP);
+    uint32_t strm = hv_audio_is_streaming();
+    fill_rect(AUD_X0, VBUS_Y0, AUD_X1, VBUS_Y1, strm ? C_VBUS_ON : (hp ? C_BTN_ON : C_KEY_SPEC));
+    draw_border(AUD_X0, VBUS_Y0, AUD_X1, VBUS_Y1, 2U, strm ? C_GREEN_BD : (hp ? C_ACCENT : C_KEY_BORDER));
+    draw_label_centered(AUD_X0, VBUS_Y0, AUD_X1, VBUS_Y1,
+                        hp ? (strm ? "HP*" : "HP") : (strm ? "SPK*" : "SPK"), C_TEXT);
+
+    /* Hardware reboot switch: 2-tap confirm [RST] -> [RST?] */
+    fill_rect(RST_X0, VBUS_Y0, RST_X1, VBUS_Y1, osk.rst_arm ? C_VBUS_ERR : C_KEY_CLOSE);
+    draw_border(RST_X0, VBUS_Y0, RST_X1, VBUS_Y1, 2U, osk.rst_arm ? C_RED_BD : C_KEY_BORDER);
+    draw_label_centered(RST_X0, VBUS_Y0, RST_X1, VBUS_Y1, osk.rst_arm ? "RST?" : "RST", C_TEXT);
+
+    /* Right: safe toggleable USB-C OTG 5V VBUS button */
+    int vst = hv_vbus_get_state();
+    uint32_t vbg = C_BTN_OFF, vbd = C_KEY_BORDER, vfg = C_TEXT_DIM;
+    const char *vlbl = "VBUS:OFF";
+    if (vst == HV_VBUS_ON) {
+        vbg = C_VBUS_ON;
+        vbd = C_GREEN_BD;
+        vfg = C_TEXT;
+        vlbl = "VBUS:ON";
+    } else if (vst == HV_VBUS_BLOCKED_EXT5V) {
+        vbg = C_VBUS_ERR;
+        vbd = C_RED_BD;
+        vfg = C_TEXT;
+        vlbl = "VBUS:PC5V!";
+    }
+    fill_rect(VBUS_X0, VBUS_Y0, VBUS_X1, VBUS_Y1, vbg);
+    draw_border(VBUS_X0, VBUS_Y0, VBUS_X1, VBUS_Y1, 2U, vbd);
+    draw_label_centered(VBUS_X0, VBUS_Y0, VBUS_X1, VBUS_Y1, vlbl, vfg);
+    hv_dsb();
+}
+
 static void draw_panel(void)
 {
+    draw_utility_bar();
     fill_rect(0U, OSK_Y0, HV_FB_W, HV_FB_H, C_PANEL_BG);
-    fill_rect(0U, OSK_Y0, HV_FB_W, OSK_Y0 + 2U, C_ACCENT);
+    fill_rect(0U, OSK_Y0, HV_FB_W, OSK_Y0 + 2U, C_KEY_BORDER);
     for (uint32_t i = 0; i < NKEYS; ++i) {
         draw_key(i, (int32_t)i == osk.active_key);
     }
@@ -272,7 +393,7 @@ static void draw_panel(void)
 
 static void clear_panel(void)
 {
-    fill_rect(0U, OSK_Y0, HV_FB_W, HV_FB_H, C_TRANS);
+    fill_rect(0U, OSK_BAR_Y0, HV_FB_W, HV_FB_H, C_TRANS);
     hv_dsb();
 }
 
@@ -311,6 +432,7 @@ static void set_visible(uint32_t vis)
     if (osk.visible == vis) return;
     release_active_key();
     osk.mod_latch = 0;
+    osk.rst_arm = 0;
     osk.visible = vis;
     if (vis) draw_panel();
     else clear_panel();
@@ -337,6 +459,31 @@ static void remove_contact(struct vt_frame *f, uint32_t idx)
 static int in_kb_button(uint32_t x, uint32_t y)
 {
     return x >= BTN_X0 && x < BTN_X1 && y >= BTN_Y0 && y < BTN_Y1;
+}
+
+static int in_vbus_button(uint32_t x, uint32_t y)
+{
+    return x >= VBUS_X0 && x < VBUS_X1 && y >= VBUS_Y0 && y < VBUS_Y1;
+}
+
+static int in_bl_dn_button(uint32_t x, uint32_t y)
+{
+    return x >= BL_DN_X0 && x < BL_DN_X1 && y >= VBUS_Y0 && y < VBUS_Y1;
+}
+
+static int in_bl_up_button(uint32_t x, uint32_t y)
+{
+    return x >= BL_UP_X0 && x < BL_UP_X1 && y >= VBUS_Y0 && y < VBUS_Y1;
+}
+
+static int in_aud_button(uint32_t x, uint32_t y)
+{
+    return x >= AUD_X0 && x < AUD_X1 && y >= VBUS_Y0 && y < VBUS_Y1;
+}
+
+static int in_rst_button(uint32_t x, uint32_t y)
+{
+    return x >= RST_X0 && x < RST_X1 && y >= VBUS_Y0 && y < VBUS_Y1;
 }
 
 /* Called from hv_gt9110.c deliver() with hv_vt_lock held */
@@ -372,9 +519,44 @@ void hv_osk_filter(struct vt_frame *f)
                 set_visible(osk.visible ^ 1U);
                 break;
             }
-            if (fresh && osk.visible && py >= OSK_Y0) {
+            if (fresh && osk.visible && py >= OSK_BAR_Y0) {
                 osk.grab_id = (int32_t)f->p[i].id;
                 remove_contact(f, i);
+                if (in_rst_button(px, py)) {
+                    if (osk.rst_arm) {
+                        hv_audio_shutdown();
+                        hv_vbus_off();
+                        hv_smc_call(0x84000009ULL, 0, 0, 0);
+                        for (;;) __asm__ volatile("wfi");
+                    }
+                    osk.rst_arm = 1U;
+                    draw_utility_bar();
+                    break;
+                }
+                if (osk.rst_arm) {
+                    osk.rst_arm = 0U;
+                    draw_utility_bar();
+                }
+                if (in_vbus_button(px, py)) {
+                    hv_vbus_toggle();
+                    draw_utility_bar();
+                    break;
+                }
+                if (in_bl_dn_button(px, py)) {
+                    hv_ec_step_bl(-10);
+                    draw_utility_bar();
+                    break;
+                }
+                if (in_bl_up_button(px, py)) {
+                    hv_ec_step_bl(10);
+                    draw_utility_bar();
+                    break;
+                }
+                if (in_aud_button(px, py)) {
+                    hv_audio_toggle_output();
+                    draw_utility_bar();
+                    break;
+                }
                 int32_t ki = hit_test_key(px, py);
                 if (ki >= 0) {
                     const struct osk_key *k = &kKeys[ki];
@@ -410,6 +592,20 @@ void hv_osk_filter(struct vt_frame *f)
     uint32_t mask = 0;
     for (uint32_t i = 0; i < f->n; ++i) mask |= (1U << (f->p[i].id & 0x1FU));
     osk.prev_pass_mask = mask;
+}
+
+void hv_osk_refresh_bar_locked(void)
+{
+    if (osk.visible) {
+        draw_utility_bar();
+    }
+}
+
+void hv_osk_refresh_bar(void)
+{
+    hv_lock(&hv_vt_lock);
+    hv_osk_refresh_bar_locked();
+    hv_unlock(&hv_vt_lock);
 }
 
 void hv_osk_set_ready(int ready)
