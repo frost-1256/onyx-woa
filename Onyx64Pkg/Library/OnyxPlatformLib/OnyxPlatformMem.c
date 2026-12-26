@@ -4,7 +4,7 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
 
-#define MAX_VIRTUAL_MEMORY_MAP_DESCRIPTORS  10
+#define MAX_VIRTUAL_MEMORY_MAP_DESCRIPTORS  14
 
 VOID
 ArmPlatformGetVirtualMemoryMap (
@@ -64,6 +64,20 @@ ArmPlatformGetVirtualMemoryMap (
   Map[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_DEVICE;
   Idx++;
 
+  /* 7. MT6631 Connsys / Wi-Fi AXI MMIO (0x18000000 .. 0x180FFFFF, 1 MiB) */
+  Map[Idx].PhysicalBase = 0x18000000ULL;
+  Map[Idx].VirtualBase  = 0x18000000ULL;
+  Map[Idx].Length       = 0x00100000ULL;
+  Map[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_DEVICE;
+  Idx++;
+
+  /* 8. Connsys EMI (0xB3000000, 4 MiB) + Wi-Fi PDMA Reserve (0xB4000000, 3 MiB) */
+  Map[Idx].PhysicalBase = 0xB3000000ULL;
+  Map[Idx].VirtualBase  = 0xB3000000ULL;
+  Map[Idx].Length       = 0x01300000ULL;
+  Map[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_UNCACHED_UNBUFFERED;
+  Idx++;
+
   /* Terminator */
   Map[Idx].PhysicalBase = 0;
   Map[Idx].VirtualBase  = 0;
@@ -104,6 +118,20 @@ ArmPlatformGetVirtualMemoryMap (
     EFI_RESOURCE_ATTRIBUTE_PRESENT | EFI_RESOURCE_ATTRIBUTE_INITIALIZED | EFI_RESOURCE_ATTRIBUTE_UNCACHEABLE,
     0xB7850000ULL,
     0x00BB8000ULL
+    );
+
+  /* Publish Connsys EMI (4 MiB @ 0xB3000000) & Wi-Fi PDMA Pool (3 MiB @ 0xB4000000) as MMIO */
+  BuildResourceDescriptorHob (
+    EFI_RESOURCE_MEMORY_MAPPED_IO,
+    EFI_RESOURCE_ATTRIBUTE_PRESENT | EFI_RESOURCE_ATTRIBUTE_INITIALIZED | EFI_RESOURCE_ATTRIBUTE_UNCACHEABLE,
+    0xB3000000ULL,
+    0x00400000ULL
+    );
+  BuildResourceDescriptorHob (
+    EFI_RESOURCE_MEMORY_MAPPED_IO,
+    EFI_RESOURCE_ATTRIBUTE_PRESENT | EFI_RESOURCE_ATTRIBUTE_INITIALIZED | EFI_RESOURCE_ATTRIBUTE_UNCACHEABLE,
+    0xB4000000ULL,
+    0x00300000ULL
     );
 
   *VirtualMemoryMap = Map;

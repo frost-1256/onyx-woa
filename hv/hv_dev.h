@@ -39,7 +39,7 @@ static inline int hv_guest_ram(uint64_t pa, uint64_t len)
     uint64_t e = pa + len;
     if (len == 0 || e < pa) return 0;
     return (pa >= 0x41200000ULL && e <= 0x54600000ULL) ||
-           (pa >= 0x54800000ULL && e <= 0xB4E00000ULL);
+           (pa >= 0x54800000ULL && e <= 0xB3000000ULL);
 }
 
 typedef uint32_t (*hv_rd_fn)(uint32_t off, uint32_t bytes);

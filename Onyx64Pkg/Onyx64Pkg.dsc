@@ -132,13 +132,14 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdInstallAcpiSdtProtocol|TRUE
 
 [PcdsFixedAtBuild.common]
-  # Firmware & System Memory Layout (1536 MiB contiguous RAM @ 0x54800000..0xB47FFFFF)
+  # Firmware & System Memory Layout (1512 MiB contiguous RAM @ 0x54800000..0xB2FFFFFF;
+  # 0xB3000000..0xB33FFFFF = 4 MiB Connsys EMI, 0xB4000000..0xB42FFFFF = 3 MiB Wi-Fi PDMA reserve)
   gArmTokenSpaceGuid.PcdFdBaseAddress|0x41200000
   gArmTokenSpaceGuid.PcdFdSize|0x00300000
   gArmTokenSpaceGuid.PcdFvBaseAddress|0x41200000
   gArmTokenSpaceGuid.PcdFvSize|0x00300000
   gArmTokenSpaceGuid.PcdSystemMemoryBase|0x54800000
-  gArmTokenSpaceGuid.PcdSystemMemorySize|0x60000000
+  gArmTokenSpaceGuid.PcdSystemMemorySize|0x5E800000
   gArmPlatformTokenSpaceGuid.PcdSystemMemoryUefiRegionSize|0x04000000
   gArmPlatformTokenSpaceGuid.PcdCPUCorePrimaryStackSize|0x8000
   gArmPlatformTokenSpaceGuid.PcdCoreCount|1
@@ -242,6 +243,7 @@
   Onyx64Pkg/Drivers/OnyxAcpiDxe/OnyxAcpiDxe.inf
   MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
   Onyx64Pkg/Drivers/OnyxSmbiosDxe/OnyxSmbiosDxe.inf
+  Onyx64Pkg/Drivers/OnyxConnsysDxe/OnyxConnsysDxe.inf
 
   # Storage, USB Host, microSD & FAT32
   Onyx64Pkg/Drivers/OnyxMsdc1Dxe/OnyxMsdc1Dxe.inf

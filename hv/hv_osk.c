@@ -179,6 +179,7 @@ static struct {
     uint8_t  held_mod;
     uint8_t  held_key;
     uint8_t  rst_arm;
+    uint8_t  show_cn;
     int32_t  grab_id;
     int32_t  active_key;
 } osk;
@@ -300,34 +301,69 @@ static uint32_t fmt_u32(char *dst, uint32_t v)
     return n;
 }
 
+static uint32_t fmt_hex4(char *dst, uint32_t v)
+{
+    static const char h[] = "0123456789ABCDEF";
+    dst[0] = h[(v >> 12) & 0xFU];
+    dst[1] = h[(v >> 8) & 0xFU];
+    dst[2] = h[(v >> 4) & 0xFU];
+    dst[3] = h[v & 0xFU];
+    return 4U;
+}
+
 static void draw_utility_bar(void)
 {
     fill_rect(0U, OSK_BAR_Y0, HV_FB_W, OSK_Y0, C_BAR_BG);
     fill_rect(0U, OSK_BAR_Y0, HV_FB_W, OSK_BAR_Y0 + 2U, C_ACCENT);
 
-    /* Left: live CPU frequency / SoC temperature / battery percentage */
+    /* Left: live CPU/Temp/BAT, or tap to toggle MT6631 Connsys status */
     char info[32];
     uint32_t p = 0;
-    uint32_t mhz = hv_cpufreq_get_mhz();
-    int32_t tc = hv_cpufreq_get_temp_c();
-    uint32_t bat = hv_ec_get_bat_pct();
-    uint32_t ac = hv_ec_get_ac_online();
+    uint32_t info_col = C_ACCENT;
+    if (osk.show_cn) {
+        int32_t crc = 0;
+        uint32_t adie = 0, tried = 0;
+        hv_connsys_get_status(&crc, &adie, &tried);
+        if (!tried) {
+            info[0]='W'; info[1]='F'; info[2]=':'; info[3]='N'; info[4]='O'; info[5]='F'; info[6]='W'; info[7]='\0';
+            info_col = C_AMBER;
+        } else if (crc == 0) {
+            info[p++] = 'W'; info[p++] = 'F'; info[p++] = ':';
+            p += fmt_hex4(info + p, adie);
+            info[p++] = ' '; info[p++] = 'O'; info[p++] = 'K';
+            info[p] = '\0';
+            info_col = C_GREEN_BD;
+        } else {
+            info[p++] = '-';
+            p += fmt_u32(info + p, (uint32_t)(-crc));
+            info[p++] = ':';
+            p += fmt_hex4(info + p, (adie >> 16) & 0xFFFFU);
+            p += fmt_hex4(info + p, adie & 0xFFFFU);
+            info[p] = '\0';
+            info_col = C_RED_BD;
+        }
+    } else {
+        uint32_t mhz = hv_cpufreq_get_mhz();
+        int32_t tc = hv_cpufreq_get_temp_c();
+        uint32_t bat = hv_ec_get_bat_pct();
+        uint32_t ac = hv_ec_get_ac_online();
 
-    p += fmt_u32(info + p, mhz);
-    info[p++] = 'M';
-    if (tc > 0 && tc < 150) {
-        info[p++] = ' ';
-        p += fmt_u32(info + p, (uint32_t)tc);
-        info[p++] = 'C';
+        p += fmt_u32(info + p, mhz);
+        info[p++] = 'M';
+        if (tc > 0 && tc < 150) {
+            info[p++] = ' ';
+            p += fmt_u32(info + p, (uint32_t)tc);
+            info[p++] = 'C';
+        }
+        if (bat > 0U) {
+            info[p++] = ' ';
+            p += fmt_u32(info + p, bat);
+            info[p++] = '%';
+            if (ac) info[p++] = '+';
+        }
+        info[p] = '\0';
+        info_col = (mhz < 2000U || tc >= 75) ? C_AMBER : C_ACCENT;
     }
-    if (bat > 0U) {
-        info[p++] = ' ';
-        p += fmt_u32(info + p, bat);
-        info[p++] = '%';
-        if (ac) info[p++] = '+';
-    }
-    info[p] = '\0';
-    uint32_t info_col = (mhz < 2000U || tc >= 75) ? C_AMBER : C_ACCENT;
     draw_label_centered(4U, OSK_BAR_Y0 + 2U, BL_DN_X0 - 4U, OSK_Y0, info, info_col);
 
     /* Middle: MT6370 hardware backlight [-] BLxxx% [+] */
@@ -522,6 +558,11 @@ void hv_osk_filter(struct vt_frame *f)
             if (fresh && osk.visible && py >= OSK_BAR_Y0) {
                 osk.grab_id = (int32_t)f->p[i].id;
                 remove_contact(f, i);
+                if (px < BL_DN_X0 && py < OSK_Y0) {
+                    osk.show_cn ^= 1U;
+                    draw_utility_bar();
+                    break;
+                }
                 if (in_rst_button(px, py)) {
                     if (osk.rst_arm) {
                         hv_audio_shutdown();

@@ -121,6 +121,27 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "ONYX64", "MT8168  ", 0x00000001)
             })
         }
 
+        /* MT6631 Connsys Wi-Fi (AXI HIF 0x18000000 1 MiB, Connsys EMI 0xB3000000 4 MiB, Wi-Fi PDMA 0xB4000000 3 MiB, SPI 212 -> GSIV 244) */
+        Device (WFI0)
+        {
+            Name (_HID, "MTK6631")
+            Name (_UID, 0)
+            Name (_CCA, 0)
+
+            Method (_STA, 0, NotSerialized)
+            {
+                Return (0x0F)
+            }
+
+            Name (_CRS, ResourceTemplate ()
+            {
+                Memory32Fixed (ReadWrite, 0x18000000, 0x00100000)
+                Memory32Fixed (ReadWrite, 0xB3000000, 0x00400000)
+                Memory32Fixed (ReadWrite, 0xB4000000, 0x00300000)
+                Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 244 }
+            })
+        }
+
         /* EL2 Virtual Platform EC (0x11251000, trapped by hv_ec.c) */
         OperationRegion (OEC0, SystemMemory, 0x11251000, 0x0100)
         Field (OEC0, DWordAcc, NoLock, Preserve)

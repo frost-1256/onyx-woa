@@ -1,0 +1,33 @@
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = OnyxConnsysDxe
+  FILE_GUID                      = 4f4e5958-3634-434f-4e4e-535953445801
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = OnyxConnsysEntry
+
+[Sources]
+  OnyxConnsysDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  CacheMaintenanceLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiLib
+
+[Protocols]
+  gEfiSimpleFileSystemProtocolGuid
+
+[Guids]
+  gEfiFileInfoGuid
+  gEfiEventReadyToBootGuid
+
+[Depex]
+  TRUE

@@ -129,6 +129,7 @@ TryBootWindowsRt (
           Status = gBS->LoadImage (TRUE, gImageHandle, FilePath, NULL, 0, &ImageHandle);
           Print (L"[OnyxRtUEFI] LoadImage(%s) -> %r (0x%x)\r\n", BootPaths[PathIdx], Status, (UINT32)Status);
           if (!EFI_ERROR (Status)) {
+            EfiSignalEventReadyToBoot ();
             Print (L"[OnyxRtUEFI] Calling StartImage(%s)...\r\n", BootPaths[PathIdx]);
             Status = gBS->StartImage (ImageHandle, &ExitDataSize, &ExitData);
             Print (L"[OnyxRtUEFI] StartImage(%s) returned: %r (0x%x)\r\n", BootPaths[PathIdx], Status, (UINT32)Status);

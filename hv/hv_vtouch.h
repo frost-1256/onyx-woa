@@ -117,4 +117,7 @@ uint32_t hv_audio_get_rx_pkts(void);
 uint32_t hv_audio_get_nz_pkts(void);
 uint32_t hv_audio_get_boot_delta(void);
 void     hv_audio_diag_beep(void);
+/* ---- hv_connsys.c: MT8168/MT6631 Connsys MCU boot, patch & RF calibration ---- */
+int  hv_connsys_boot(uint64_t stage_pa, uint32_t *out_adie);
+void hv_connsys_get_status(int32_t *rc, uint32_t *adie, uint32_t *tried);
 #endif

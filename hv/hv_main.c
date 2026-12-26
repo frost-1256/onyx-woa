@@ -142,6 +142,14 @@ void hv_handle_sync_lower(struct hv_regs *regs) {
             return;
         }
         if (iss == 0x0006U) {
+            /* HVC #6: Boot MT6631 Connsys MCU from staged firmware at x0 (returns rc in x0, A-Die in x1) */
+            uint32_t adie = 0;
+            int rc = hv_connsys_boot(regs->x[0], &adie);
+            regs->x[0] = (uint64_t)(int64_t)rc;
+            regs->x[1] = (uint64_t)adie;
+            return;
+        }
+        if (iss == 0x0006U) {
             /* HVC #6: r0 = PA of 4 parking pages -> r0 = mask of CPUs that can be started (bit 0 always set) */
             regs->x[0] = hv_smp_set_mailbox(regs->x[0] & 0xFFFFFFFFULL);
             return;

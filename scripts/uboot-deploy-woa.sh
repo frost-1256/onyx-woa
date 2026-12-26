@@ -9,16 +9,19 @@ HV="$WOA_ROOT/out/onyx-woa-hv.bin"
 FD="$WOA_ROOT/out/ONYX64_EFI.fd"
 DTB="$WOA_ROOT/out/onyx.dtb"
 MALI_DIR="$WOA_ROOT/out/maliwddm-arm64/maliwddm"
+FW_DIR="/home/spring/onyx-kali/firmware"
 UPDATE_ALL=0
 UPDATE_MALI=0
+UPDATE_FW=0
 DO_BOOT=1
 
 for arg in "$@"; do
   case "$arg" in
     --all)     UPDATE_ALL=1 ;;
     --mali)    UPDATE_MALI=1 ;;
+    --fw)      UPDATE_FW=1 ;;
     --no-boot) DO_BOOT=0 ;;
-    *) echo "Usage: $0 [--all] [--mali] [--no-boot]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--all] [--mali] [--fw] [--no-boot]" >&2; exit 2 ;;
   esac
 done
 
@@ -81,6 +84,16 @@ EOF
   deploy_file "$TMP_BAT" "/mali/update.bat"
   rm -f "$TMP_BAT"
   "$FB" oem run:"fatls mmc 1:1 /mali"
+fi
+
+if [ "$UPDATE_FW" -eq 1 ] && [ -d "$FW_DIR" ]; then
+  "$FB" oem run:"fatmkdir mmc 1:1 /woa/fw" || true
+  for f in soc1_0_ram_mcu_1a_1_hdr.bin soc1_0_ram_bt_1a_1_hdr.bin \
+           soc1_0_ram_wifi_1a_1_hdr.bin soc1_0_patch_mcu_1a_1_hdr.bin \
+           WIFI_RAM_CODE_soc1_0_1a_1.bin; do
+    [ -f "$FW_DIR/$f" ] && deploy_file "$FW_DIR/$f" "/woa/fw/$f"
+  done
+  "$FB" oem run:"fatls mmc 1:1 /woa/fw"
 fi
 
 echo "=== Verifying /woa/ on mmc 1:1 ==="
