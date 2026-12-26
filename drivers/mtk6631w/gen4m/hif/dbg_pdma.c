@@ -130,6 +130,33 @@ static bool halIsTxHang(struct ADAPTER *prAdapter, uint32_t *u4Token);
 
 void halPrintHifDbgInfo(IN struct ADAPTER *prAdapter)
 {
+#ifdef _WIN32
+	struct GLUE_INFO *prGlueInfo = prAdapter ? prAdapter->prGlueInfo : NULL;
+	if (prGlueInfo && !prAdapter->fgIsFwOwn) {
+		uint32_t sta = 0, glo = 0, txc = 0, txd = 0, rxc = 0, rxd = 0;
+		struct RTMP_RX_RING *rx1 = &prGlueInfo->rHifInfo.RxRing[1];
+		struct RTMP_TX_RING *tx3 = &prGlueInfo->rHifInfo.TxRing[TX_RING_FWDL_IDX_4];
+		volatile uint32_t *d0 = (volatile uint32_t *)rx1->Cell[0].AllocVa;
+		volatile uint32_t *b0 = (volatile uint32_t *)rx1->Cell[0].DmaBuf.AllocVa;
+		kalDevRegRead(prGlueInfo, WPDMA_INT_STA, &sta);
+		kalDevRegRead(prGlueInfo, WPDMA_GLO_CFG, &glo);
+		kalDevRegRead(prGlueInfo, tx3->hw_cidx_addr, &txc);
+		kalDevRegRead(prGlueInfo, tx3->hw_didx_addr, &txd);
+		kalDevRegRead(prGlueInfo, rx1->hw_cidx_addr, &rxc);
+		kalDevRegRead(prGlueInfo, rx1->hw_didx_addr, &rxd);
+		DBGLOG(HAL, ERROR, "HIFDBG: STA=0x%x GLO=0x%x TX3=%u/%u RX1=%u/%u\n",
+		       sta, glo, txc, txd, rxc, rxd);
+		if (d0)
+			DBGLOG(HAL, ERROR, "HIFDBG: RX1[0] desc=%08x %08x %08x %08x\n",
+			       d0[0], d0[1], d0[2], d0[3]);
+		if (b0)
+			DBGLOG(HAL, ERROR, "HIFDBG: RX1[0] data=%08x %08x %08x %08x %08x %08x %08x %08x\n",
+			       b0[0], b0[1], b0[2], b0[3], b0[4], b0[5], b0[6], b0[7]);
+	} else {
+		DBGLOG(HAL, ERROR, "HIFDBG: skip (fgIsFwOwn=%u)\n", prAdapter ? prAdapter->fgIsFwOwn : 99);
+	}
+	return;
+#endif
 	if (!prAdapter->fgIsFwOwn) {
 		halCheckHifState(prAdapter);
 		halDumpHifDebugLog(prAdapter);

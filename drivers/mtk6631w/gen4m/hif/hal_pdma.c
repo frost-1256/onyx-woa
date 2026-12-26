@@ -272,9 +272,14 @@ uint32_t halRxWaitResponse(IN struct ADAPTER *prAdapter, IN uint8_t ucPortIdx,
 	u4Time = kalGetTimeTick();
 	u4PktLen = u4MaxRespBufferLen;
 
+	DBGLOG(HAL, INFO, "RXWAIT: port=%u maxLen=%u noAck=%u busFail=%u cardRm=%u\n",
+	       ucPortIdx, u4MaxRespBufferLen, wlanIsChipNoAck(prAdapter),
+	       fgIsBusAccessFailed, kalIsCardRemoved(prGlueInfo));
+
 	do {
 		if (wlanIsChipNoAck(prAdapter)) {
-			DBGLOG(HAL, ERROR, "Chip No Ack\n");
+			DBGLOG(HAL, ERROR, "Chip No Ack (chip=%u bus=%u)\n",
+			       prAdapter->fgIsChipNoAck, fgIsBusAccessFailed);
 			return WLAN_STATUS_FAILURE;
 		}
 
@@ -283,12 +288,15 @@ uint32_t halRxWaitResponse(IN struct ADAPTER *prAdapter, IN uint8_t ucPortIdx,
 			pucRspBuffer, HIF_RX_COALESCING_BUFFER_SIZE);
 		if (fgStatus) {
 			*pu4Length = u4PktLen;
+			DBGLOG(HAL, INFO, "RXWAIT: OK len=%u\n", u4PktLen);
 			break;
 		}
 
 		if (halIsTimeout(u4Time, RX_RESPONSE_TIMEOUT)) {
 #if (CFG_SUPPORT_CONNAC2X == 0)
 			uint32_t u4Value = 0, u4Sta = 0, u4Glo = 0, u4TxC = 0, u4TxD = 0, u4RxC = 0, u4RxD = 0;
+			uint32_t u4Done = halWpdmaGetRxDmaDoneCnt(prGlueInfo, ucPortIdx);
+			volatile uint32_t *d0 = (volatile uint32_t *)prGlueInfo->rHifInfo.RxRing[ucPortIdx].Cell[0].AllocVa;
 
 			kalDevRegRead(prGlueInfo, CONN_HIF_ON_DBGCR01,
 				      &u4Value);
@@ -298,8 +306,9 @@ uint32_t halRxWaitResponse(IN struct ADAPTER *prAdapter, IN uint8_t ucPortIdx,
 			kalDevRegRead(prGlueInfo, prGlueInfo->rHifInfo.TxRing[TX_RING_FWDL_IDX_4].hw_didx_addr, &u4TxD);
 			kalDevRegRead(prGlueInfo, prGlueInfo->rHifInfo.RxRing[ucPortIdx].hw_cidx_addr, &u4RxC);
 			kalDevRegRead(prGlueInfo, prGlueInfo->rHifInfo.RxRing[ucPortIdx].hw_didx_addr, &u4RxD);
-			DBGLOG(HAL, ERROR, "RxWaitTO DBG01=0x%x STA=0x%x GLO=0x%x TX3=%u/%u RX%u=%u/%u\n",
-			       u4Value, u4Sta, u4Glo, u4TxC, u4TxD, ucPortIdx, u4RxC, u4RxD);
+			DBGLOG(HAL, ERROR, "RxWaitTO done=%u DBG01=0x%x STA=0x%x GLO=0x%x TX3=%u/%u RX%u=%u/%u d0=%08x:%08x\n",
+			       u4Done, u4Value, u4Sta, u4Glo, u4TxC, u4TxD, ucPortIdx, u4RxC, u4RxD,
+			       d0 ? d0[0] : 0, d0 ? d0[1] : 0);
 #endif
 			return WLAN_STATUS_FAILURE;
 		}

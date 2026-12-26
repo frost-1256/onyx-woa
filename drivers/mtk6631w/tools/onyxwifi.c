@@ -278,6 +278,18 @@ static int do_status(HANDLE h)
     return 0;
 }
 
+static void save_log_flushed(const char *path, const char *buf, DWORD len)
+{
+    HANDLE f = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+        DWORD w = 0;
+        WriteFile(f, buf, len, &w, NULL);
+        FlushFileBuffers(f);
+        CloseHandle(f);
+    }
+}
+
 static int do_log(HANDLE h)
 {
     char *buf = (char *)malloc(65536);
@@ -286,6 +298,8 @@ static int do_log(HANDLE h)
     if (DeviceIoControl(h, IOCTL_ONYX_WIFI_GET_LOG, NULL, 0, buf, 65535, &br, NULL)) {
         buf[br] = '\0';
         fwrite(buf, 1, br, stdout);
+        save_log_flushed("S:\\log.txt", buf, br);
+        save_log_flushed("C:\\log.txt", buf, br);
     }
     free(buf);
     return 0;
@@ -555,6 +569,7 @@ int main(int argc, char **argv)
         printf("Starting MT6631 gen4m (maxStage=%lu)...\n", stage);
         if (!DeviceIoControl(h, IOCTL_ONYX_WIFI_START, &stage, sizeof(stage), NULL, 0, &br, NULL)) {
             fprintf(stderr, "IOCTL_ONYX_WIFI_START failed (err=%lu)\n", GetLastError());
+            do_log(h);
             rc = 1;
         } else {
             printf("Stage %lu OK!\n", stage);
