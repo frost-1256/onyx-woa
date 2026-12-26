@@ -1039,11 +1039,7 @@ void kalHandleAssocInfo(struct GLUE_INFO *g, struct EVENT_ASSOC_INFO *info)
     (void)g; (void)info;
 }
 
-struct net_device *wlanGetNetDev(struct GLUE_INFO *prGlueInfo, uint8_t ucBssIdx)
-{
-    (void)ucBssIdx;
-    return prGlueInfo ? prGlueInfo->prDevHandler : NULL;
-}
+/* wlanGetNetDev is defined in gen4m/common/wlan_lib.c */
 
 /* -------------------------------------------------------------------------
  * OID / Command Queue & kalIoctl

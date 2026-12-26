@@ -498,6 +498,8 @@ def transform_file(rel: str, text: str) -> str:
         text = text.replace("*(uint8_t *)(prSwRfb->pvHeader + 12)", "*((uint8_t *)prSwRfb->pvHeader + 12)")
         text = text.replace("*(uint8_t *)(prSwRfb->pvHeader + 13)", "*((uint8_t *)prSwRfb->pvHeader + 13)")
         text = text.replace("prSwRfb->pvHeader + 6", "(uint8_t *)prSwRfb->pvHeader + 6")
+    if rel == "nic/nic_rx.c":
+        text = text.replace("inline uint32_t\nnicRxWaitResponse(", "uint32_t\nnicRxWaitResponse(")
     if rel == "nic/nic_tx.c":
         text = text.replace(
             "\t/* TX Commands */\n"

@@ -2,12 +2,20 @@
  * gl_stubs_win.c - String helpers, PRNG, and optional feature stubs for mtk6631w
  */
 #include "onyx_win_priv.h"
+#include "gl_ate_agent.h"
+#include "gl_qa_agent.h"
 
 uint8_t aucDebugModule[DBG_MODULE_NUM];
 uint32_t au4LogLevel[ENUM_WIFI_LOG_MODULE_NUM] = { ENUM_WIFI_LOG_LEVEL_DEFAULT };
 uint64_t u8ResetTime = 0;
 u_int8_t wlan_fb_power_down = FALSE;
 struct wireless_dev *gprWdev[KAL_AIS_NUM] = { NULL };
+
+union PFMU_PROFILE_TAG1 g_rPfmuTag1;
+union PFMU_PROFILE_TAG2 g_rPfmuTag2;
+union PFMU_DATA g_rPfmuData;
+uint32_t u4RxStatSeqNum = 0;
+struct PARAM_RX_STAT g_HqaRxStat;
 
 int g_u4HaltFlag = 0;
 int g_u4WlanInitFlag = 0;
@@ -397,20 +405,81 @@ void kalUninitIOBuffer(void) {}
 void *kalAllocateIOBuffer(uint32_t u4AllocSize) { return kalMemAlloc(u4AllocSize, VIR_MEM_TYPE); }
 void kalReleaseIOBuffer(void *pvAddr, uint32_t u4Size) { kalMemFree(pvAddr, VIR_MEM_TYPE, u4Size); }
 
+int vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
+{
+    size_t rem = 0;
+    if (!buf || size == 0) return 0;
+    RtlStringCbVPrintfExA(buf, size, NULL, &rem, STRSAFE_FILL_BEHIND_NULL, fmt, args);
+    return (int)((size > rem) ? (size - rem) : 0);
+}
+
 void wlanDebugInit(void) {}
-uint32_t wlanSetDriverDbgLevel(IN uint32_t u4DbgIdx, IN uint32_t u4DbgMask)
-{
-    if (u4DbgIdx < DBG_MODULE_NUM) aucDebugModule[u4DbgIdx] = (uint8_t)u4DbgMask;
-    return WLAN_STATUS_SUCCESS;
-}
-uint32_t wlanGetDriverDbgLevel(IN uint32_t u4DbgIdx, OUT uint32_t *pu4DbgMask)
-{
-    if (!pu4DbgMask) return WLAN_STATUS_INVALID_DATA;
-    *pu4DbgMask = (u4DbgIdx < DBG_MODULE_NUM) ? aucDebugModule[u4DbgIdx] : 0;
-    return WLAN_STATUS_SUCCESS;
-}
 void wlanGetConfig(struct ADAPTER *prAdapter) { (void)prAdapter; }
 void wlanNvramSetState(enum ENUM_NVRAM_STATE state) { (void)state; }
+
+struct WLAN_CFG_ENTRY *wlanCfgGetEntry(IN struct ADAPTER *prAdapter, const int8_t *pucKey, uint32_t u4Flags)
+{
+    (void)prAdapter; (void)pucKey; (void)u4Flags;
+    return NULL;
+}
+struct WLAN_CFG_ENTRY *wlanCfgGetEntryByIndex(IN struct ADAPTER *prAdapter, const uint8_t ucIdx, uint32_t flag)
+{
+    (void)prAdapter; (void)ucIdx; (void)flag;
+    return NULL;
+}
+uint32_t wlanCfgGet(IN struct ADAPTER *prAdapter, const int8_t *pucKey, int8_t *pucValue, int8_t *pucValueDef, uint32_t u4Flags)
+{
+    (void)prAdapter; (void)pucKey; (void)u4Flags;
+    if (pucValue && pucValueDef) kalStrCpy(pucValue, pucValueDef);
+    return WLAN_STATUS_SUCCESS;
+}
+uint32_t wlanCfgGetUint32(IN struct ADAPTER *prAdapter, const int8_t *pucKey, uint32_t u4ValueDef)
+{
+    (void)prAdapter; (void)pucKey;
+    return u4ValueDef;
+}
+int32_t wlanCfgGetInt32(IN struct ADAPTER *prAdapter, const int8_t *pucKey, int32_t i4ValueDef)
+{
+    (void)prAdapter; (void)pucKey;
+    return i4ValueDef;
+}
+uint32_t wlanCfgSetUint32(IN struct ADAPTER *prAdapter, const int8_t *pucKey, uint32_t u4Value)
+{
+    (void)prAdapter; (void)pucKey; (void)u4Value;
+    return WLAN_STATUS_SUCCESS;
+}
+uint32_t wlanCfgSet(IN struct ADAPTER *prAdapter, const int8_t *pucKey, int8_t *pucValue, uint32_t u4Flags)
+{
+    (void)prAdapter; (void)pucKey; (void)pucValue; (void)u4Flags;
+    return WLAN_STATUS_SUCCESS;
+}
+uint32_t wlanCfgParseArgument(int8_t *cmdLine, int32_t *argc, int8_t *argv[])
+{
+    (void)cmdLine; (void)argv;
+    if (argc) *argc = 0;
+    return WLAN_STATUS_SUCCESS;
+}
+void wlanFeatureToFw(IN struct ADAPTER *prAdapter, uint32_t u4Flag)
+{
+    (void)prAdapter; (void)u4Flag;
+}
+void nicEventTputFactorHandler(IN struct ADAPTER *prAdapter, IN struct WIFI_EVENT *prEvent)
+{
+    (void)prAdapter; (void)prEvent;
+}
+u_int8_t kalP2PResetBlackList(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucRoleIndex)
+{
+    (void)prGlueInfo; (void)ucRoleIndex;
+    return TRUE;
+}
+int32_t connacSetICapStart(struct GLUE_INFO *g, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
+    uint32_t e, uint32_t f, uint32_t h, uint32_t i, uint32_t j, uint32_t k, uint32_t l)
+{
+    (void)g; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)h; (void)i; (void)j; (void)k; (void)l;
+    return 0;
+}
+int32_t connacGetICapStatus(struct GLUE_INFO *g) { (void)g; return 0; }
+int32_t connacGetICapIQData(struct GLUE_INFO *g, uint8_t *p, uint32_t t, uint32_t n) { (void)g; (void)p; (void)t; (void)n; return 0; }
 netdev_tx_t wlanHardStartXmit(struct sk_buff *prSkb, struct net_device *prDev)
 {
     (void)prDev;

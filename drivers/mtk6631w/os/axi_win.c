@@ -12,6 +12,7 @@
 
 struct HIF_PREALLOC_MEM grMem;
 static struct GLUE_INFO *g_prAxiGlue = NULL;
+phys_addr_t gConEmiPhyBase = 0;
 phys_addr_t gConEmiPhyBaseFinal = 0;
 uint64_t gConEmiSizeFinal = 0;
 
@@ -67,7 +68,8 @@ NTSTATUS onyx_axi_init_resources(struct ONYX_ADAPTER *pAd)
 
     if (pAd->EmiPa.QuadPart && pAd->EmiLen) {
         pAd->EmiVa = MmMapIoSpace(pAd->EmiPa, pAd->EmiLen, MmNonCached);
-        gConEmiPhyBaseFinal = (phys_addr_t)pAd->EmiPa.QuadPart;
+        gConEmiPhyBase = (phys_addr_t)pAd->EmiPa.QuadPart;
+        gConEmiPhyBaseFinal = gConEmiPhyBase;
         gConEmiSizeFinal = (unsigned long)pAd->EmiLen;
     }
 
@@ -406,29 +408,7 @@ int mtk_wcn_consys_hw_wifi_paldo_ctrl(unsigned int enable)
     return 0;
 }
 
-int wf_ioremap_read(phys_addr_t addr, unsigned int *val)
-{
-    if (!val) return -EINVAL;
-    if (g_pOnyxAdapter && g_pOnyxAdapter->CsrVa &&
-        addr >= (phys_addr_t)g_pOnyxAdapter->CsrPa.QuadPart &&
-        addr + 4 <= (phys_addr_t)g_pOnyxAdapter->CsrPa.QuadPart + g_pOnyxAdapter->CsrLen) {
-        *val = readl((uint8_t *)g_pOnyxAdapter->CsrVa + (addr - (phys_addr_t)g_pOnyxAdapter->CsrPa.QuadPart));
-        return 0;
-    }
-    *val = 0;
-    return -EIO;
-}
-
-int wf_ioremap_write(phys_addr_t addr, unsigned int val)
-{
-    if (g_pOnyxAdapter && g_pOnyxAdapter->CsrVa &&
-        addr >= (phys_addr_t)g_pOnyxAdapter->CsrPa.QuadPart &&
-        addr + 4 <= (phys_addr_t)g_pOnyxAdapter->CsrPa.QuadPart + g_pOnyxAdapter->CsrLen) {
-        writel(val, (uint8_t *)g_pOnyxAdapter->CsrVa + (addr - (phys_addr_t)g_pOnyxAdapter->CsrPa.QuadPart));
-        return 0;
-    }
-    return -EIO;
-}
+/* wf_ioremap_read / wf_ioremap_write are defined in gen4m/hif/kal_pdma.c */
 
 void *ioremap(phys_addr_t pa, size_t sz)
 {
