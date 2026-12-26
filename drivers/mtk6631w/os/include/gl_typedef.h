@@ -133,10 +133,13 @@ static __inline uint64_t onyx_bswap64(uint64_t x) {
 
 #define CONST_NTOHS(_x)     ((uint16_t)((((uint16_t)(_x) & 0x00FFU) << 8) | (((uint16_t)(_x) & 0xFF00U) >> 8)))
 #define CONST_HTONS(_x)     CONST_NTOHS(_x)
-#define NTOHS(_x)           ntohs(_x)
-#define HTONS(_x)           htons(_x)
-#define NTOHL(_x)           ntohl(_x)
-#define HTONL(_x)           htonl(_x)
+#define NTOHS(_x)           CONST_NTOHS(_x)
+#define HTONS(_x)           CONST_HTONS(_x)
+#define NTOHL(_x)           ((uint32_t)((((uint32_t)(_x) & 0x000000FFUL) << 24) | \
+                                        (((uint32_t)(_x) & 0x0000FF00UL) << 8)  | \
+                                        (((uint32_t)(_x) & 0x00FF0000UL) >> 8)  | \
+                                        (((uint32_t)(_x) & 0xFF000000UL) >> 24)))
+#define HTONL(_x)           NTOHL(_x)
 
 #define cpu_to_le16(x)      ((uint16_t)(x))
 #define cpu_to_le32(x)      ((uint32_t)(x))

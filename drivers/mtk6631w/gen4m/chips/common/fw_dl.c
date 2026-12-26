@@ -323,7 +323,7 @@ void wlanImageSectionGetPatchInfoV2(IN struct ADAPTER
 				be2cpu32(sec_map->bin_info_spec.dl_addr);
 			region->img_size =
 				be2cpu32(sec_map->bin_info_spec.dl_size);
-			region->img_ptr = pvFwImageMapFile +
+			region->img_ptr = (uint8_t *)pvFwImageMapFile +
 				be2cpu32(sec_map->section_offset);
 
 			DBGLOG(INIT, INFO,
@@ -670,7 +670,7 @@ uint32_t wlanImageSectionDownloadStage(
 							u4Addr,
 							u4Len,
 							u4DataMode,
-							pvFwImageMapFile
+							(uint8_t *)pvFwImageMapFile
 								+ u4Offset,
 						       eDlIdx);
 #endif
@@ -692,7 +692,7 @@ uint32_t wlanImageSectionDownloadStage(
 			else if (fgIsEMIDownload)
 				u4Status = wlanDownloadEMISection(prAdapter,
 					u4Addr, u4Len,
-					pvFwImageMapFile + u4Offset);
+					(uint8_t *)pvFwImageMapFile + u4Offset);
 /* For dynamic memory map:: Begin */
 #if (CFG_DOWNLOAD_DYN_MEMORY_MAP == 1)
 			else if ((u4DataMode &
@@ -714,7 +714,7 @@ uint32_t wlanImageSectionDownloadStage(
 				u4Status = wlanDownloadSection(prAdapter,
 					u4Addr, u4Len,
 					u4DataMode,
-					pvFwImageMapFile + u4Offset, eDlIdx);
+					(uint8_t *)pvFwImageMapFile + u4Offset, eDlIdx);
 
 			/* escape from loop if any pending error occurs */
 			if (u4Status == WLAN_STATUS_FAILURE)
@@ -2008,7 +2008,7 @@ uint32_t wlanGetHarvardTailerInfo(IN struct ADAPTER
 	uint32_t u4SecIdx;
 	uint8_t aucBuf[32];
 
-	pucStartPtr = prFwBuffer + u4FwSize - sizeof(
+	pucStartPtr = (uint8_t *)prFwBuffer + u4FwSize - sizeof(
 			      struct TAILER_FORMAT_T) * ucTotSecNum;
 	if (eDlIdx == IMG_DL_IDX_N9_FW) {
 		kalMemCopy(&prAdapter->rVerInfo.rN9tailer, pucStartPtr,
@@ -2052,7 +2052,7 @@ uint32_t wlanGetConnacTailerInfo(IN struct WIFI_VER_INFO *prVerInfo,
 	uint8_t aucBuf[32];
 
 	pucImgPtr = prFwBuffer;
-	pucStartPtr = prFwBuffer + u4FwSize -
+	pucStartPtr = (uint8_t *)prFwBuffer + u4FwSize -
 		sizeof(struct TAILER_COMMON_FORMAT_T);
 	prComTailer = (struct TAILER_COMMON_FORMAT_T *) pucStartPtr;
 	kalMemCopy(&prVerInfo->rCommonTailer, prComTailer,

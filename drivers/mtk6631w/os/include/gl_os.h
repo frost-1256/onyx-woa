@@ -77,6 +77,34 @@ extern u_int8_t fgIsBusAccessFailed;
 
 #define GLUE_MAC_ADDR_LEN               6
 #define MAX_UEVENT_LEN                  64
+#define MAX_KEY_NUM                     6
+
+enum ENUM_PKT_FLAG {
+    ENUM_PKT_802_11,
+    ENUM_PKT_802_3,
+    ENUM_PKT_1X,
+    ENUM_PKT_PROTECTED_1X,
+    ENUM_PKT_NON_PROTECTED_1X,
+    ENUM_PKT_VLAN_EXIST,
+    ENUM_PKT_DHCP,
+    ENUM_PKT_ARP,
+    ENUM_PKT_ICMP,
+    ENUM_PKT_TDLS,
+    ENUM_PKT_DNS,
+    ENUM_PKT_FLAG_NUM
+};
+
+struct GL_REPLEY_PN_INFO {
+    uint8_t auPN[16];
+    u_int8_t fgRekey;
+    u_int8_t fgFirstPkt;
+};
+
+struct GL_DETECT_REPLAY_INFO {
+    uint8_t ucCurKeyId;
+    uint8_t ucKeyType;
+    struct GL_REPLEY_PN_INFO arReplayPNInfo[MAX_KEY_NUM];
+};
 
 struct ONYX_ADAPTER;
 
@@ -151,6 +179,7 @@ struct GLUE_INFO {
     struct firmware *prFw;
     struct GL_HIF_INFO rHifInfo;
     struct GL_WPA_INFO rWpaInfo;
+    struct GL_DETECT_REPLAY_INFO prDetRplyInfo[KAL_AIS_NUM];
 
     struct ADAPTER *prAdapter;
 

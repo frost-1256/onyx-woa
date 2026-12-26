@@ -329,10 +329,44 @@ int kalMaskMemCmp(const void *cs, const void *ct, const void *mask, size_t count
     const uint8_t *b = (const uint8_t *)ct;
     const uint8_t *m = (const uint8_t *)mask;
     for (size_t i = 0; i < count; i++) {
-        int d = (a[i] & m[i]) - (b[i] & m[i]);
+        uint8_t mv = m ? m[i] : 0xFFU;
+        int d = (a[i] & mv) - (b[i] & mv);
         if (d) return d;
     }
     return 0;
+}
+
+const uint8_t *kalFindIeMatchMask(uint8_t eid, const uint8_t *ies, int len,
+    const uint8_t *match, int match_len, int match_offset, const uint8_t *match_mask)
+{
+    if ((match_len && match_offset < 2) || (!match_len && match_offset))
+        return NULL;
+    while (len >= 2 && len >= (int)ies[1] + 2) {
+        if ((ies[0] == eid) && ((int)ies[1] + 2 >= match_offset + match_len) &&
+            (match_len == 0 || !kalMaskMemCmp(ies + match_offset, match, match_mask, (size_t)match_len)))
+            return ies;
+        len -= (int)ies[1] + 2;
+        ies += (int)ies[1] + 2;
+    }
+    return NULL;
+}
+
+const uint8_t *kalFindIeExtIE(uint8_t eid, uint8_t exteid, const uint8_t *ies, int len)
+{
+    if (eid != 255)
+        return kalFindIeMatchMask(eid, ies, len, NULL, 0, 0, NULL);
+    return kalFindIeMatchMask(eid, ies, len, &exteid, 1, 2, NULL);
+}
+
+const uint8_t *kalFindVendorIe(uint32_t oui, int type, const uint8_t *ies, int len)
+{
+    uint8_t match[4] = { (uint8_t)(oui >> 16), (uint8_t)(oui >> 8), (uint8_t)oui, (uint8_t)type };
+    int match_len = (type < 0) ? 3 : 4;
+    const uint8_t *ie;
+    if (type > 0xff) return NULL;
+    ie = kalFindIeMatchMask(221, ies, len, match, match_len, 2, NULL);
+    if (ie && ie[1] < 4) return NULL;
+    return ie;
 }
 
 u_int8_t kalChannelScoSwitch(enum nl80211_channel_type t, enum ENUM_CHNL_EXT *sco)

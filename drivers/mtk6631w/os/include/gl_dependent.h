@@ -21,6 +21,16 @@
 #ifndef __packed
 #define __packed
 #endif
+#ifndef __iomem
+#define __iomem
+#endif
+#define kmemleak_ignore(p)              do { (void)(p); } while (0)
+#define request_mem_region(a, s, n)     ((void *)1)
+#define release_mem_region(a, s)        do { (void)(a); (void)(s); } while (0)
+extern phys_addr_t gConEmiPhyBaseFinal;
+extern unsigned long gConEmiSizeFinal;
+void *ioremap(phys_addr_t pa, size_t sz);
+void iounmap(void *va);
 #ifndef likely
 #define likely(x)   (x)
 #endif
@@ -324,6 +334,7 @@ static __inline void ktime_get_boottime_ts64(struct timespec64 *ts) {
     ts->tv_sec  = (int64_t)(ns / 1000000000ULL);
     ts->tv_nsec = (long)(ns % 1000000000ULL);
 }
+#define ktime_get_ts64(ts) ktime_get_boottime_ts64(ts)
 static __inline void get_monotonic_boottime(struct timespec *ts) {
     uint64_t ns = onyx_monotonic_ns();
     ts->tv_sec  = (int64_t)(ns / 1000000000ULL);

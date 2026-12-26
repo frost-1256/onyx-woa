@@ -495,13 +495,13 @@ u_int8_t tkipMicDecapsulateInRxHdrTransMode(
 		*(prSkb->data + 9) = 0x00;
 		*(prSkb->data + 10) = 0x00;
 		*(prSkb->data + 11) = 0x00;
-		*(prSkb->data + 12) = *(uint8_t *)(prSwRfb->pvHeader + 12);
-		*(prSkb->data + 13) = *(uint8_t *)(prSwRfb->pvHeader + 13);
+		*(prSkb->data + 12) = *((uint8_t *)prSwRfb->pvHeader + 12);
+		*(prSkb->data + 13) = *((uint8_t *)prSwRfb->pvHeader + 13);
 
 		tkipMicGen(pucMicKey,
 			   prSkb->data + 6,
 			   u2FrameBodyLen - WLAN_MAC_MIC_LEN + 8,
-			   prSwRfb->pvHeader + 6,
+			   (uint8_t *)prSwRfb->pvHeader + 6,
 			   prSwRfb->pvHeader,
 			   prSwRfb->ucTid, aucMic2);
 

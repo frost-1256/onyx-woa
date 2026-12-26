@@ -12,6 +12,8 @@
 
 struct HIF_PREALLOC_MEM grMem;
 static struct GLUE_INFO *g_prAxiGlue = NULL;
+phys_addr_t gConEmiPhyBaseFinal = 0;
+unsigned long gConEmiSizeFinal = 0;
 
 extern struct mt66xx_hif_driver_data mt66xx_driver_data_connac;
 
@@ -65,6 +67,8 @@ NTSTATUS onyx_axi_init_resources(struct ONYX_ADAPTER *pAd)
 
     if (pAd->EmiPa.QuadPart && pAd->EmiLen) {
         pAd->EmiVa = MmMapIoSpace(pAd->EmiPa, pAd->EmiLen, MmNonCached);
+        gConEmiPhyBaseFinal = (phys_addr_t)pAd->EmiPa.QuadPart;
+        gConEmiSizeFinal = (unsigned long)pAd->EmiLen;
     }
 
     pAd->RsvVa = MmMapIoSpace(pAd->RsvPa, pAd->RsvLen, MmNonCached);
@@ -426,4 +430,25 @@ int wf_ioremap_write(phys_addr_t addr, unsigned int val)
         return 0;
     }
     return -EIO;
+}
+
+void *ioremap(phys_addr_t pa, size_t sz)
+{
+    (void)sz;
+    if (g_pOnyxAdapter && g_pOnyxAdapter->EmiVa &&
+        pa >= (phys_addr_t)g_pOnyxAdapter->EmiPa.QuadPart &&
+        pa < (phys_addr_t)g_pOnyxAdapter->EmiPa.QuadPart + g_pOnyxAdapter->EmiLen) {
+        return (uint8_t *)g_pOnyxAdapter->EmiVa + (pa - (phys_addr_t)g_pOnyxAdapter->EmiPa.QuadPart);
+    }
+    if (g_pOnyxAdapter && g_pOnyxAdapter->CsrVa &&
+        pa >= (phys_addr_t)g_pOnyxAdapter->CsrPa.QuadPart &&
+        pa < (phys_addr_t)g_pOnyxAdapter->CsrPa.QuadPart + g_pOnyxAdapter->CsrLen) {
+        return (uint8_t *)g_pOnyxAdapter->CsrVa + (pa - (phys_addr_t)g_pOnyxAdapter->CsrPa.QuadPart);
+    }
+    return NULL;
+}
+
+void iounmap(void *va)
+{
+    (void)va;
 }

@@ -1726,7 +1726,7 @@ bool halWpdmaAllocTxRing(struct GLUE_INFO *prGlueInfo, uint32_t u4Num,
 		prTxCell->prToken = NULL;
 
 		RingBasePa += u4DescSize;
-		RingBaseVa += u4DescSize;
+		RingBaseVa = (uint8_t *)RingBaseVa + u4DescSize;
 
 		if (fgAllocMem && prMemOps->allocTxCmdBuf) {
 			bool ret;
@@ -1803,7 +1803,7 @@ bool halWpdmaAllocRxRing(struct GLUE_INFO *prGlueInfo, uint32_t u4Num,
 
 		/* Offset to next ring descriptor address */
 		RingBasePa += u4DescSize;
-		RingBaseVa += u4DescSize;
+		RingBaseVa = (uint8_t *)RingBaseVa + u4DescSize;
 
 		/* Setup Rx associated Buffer size & allocate share memory */
 		pDmaBuf = &prRxCell->DmaBuf;

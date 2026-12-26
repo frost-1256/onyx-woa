@@ -56,9 +56,17 @@ enum ENUM_SPIN_LOCK_CATEGORY_E {
     SPIN_LOCK_STA_REC,
     SPIN_LOCK_MAILBOX,
     SPIN_LOCK_TIMER,
+    SPIN_LOCK_BSSLIST_FW,
     SPIN_LOCK_EHPI_BUS,
     SPIN_LOCK_NET_DEV,
     SPIN_LOCK_NUM
+};
+
+enum ENUM_CMD_TX_RESULT {
+    CMD_TX_RESULT_SUCCESS,
+    CMD_TX_RESULT_FAILED,
+    CMD_TX_RESULT_QUEUED,
+    CMD_TX_RESULT_NUM
 };
 
 enum ENUM_MUTEX_CATEGORY_E {
@@ -188,7 +196,7 @@ char *kalStrSep(char **stringp, const char *delim);
 int8_t *strtok_r(int8_t *s, const int8_t *delim, int8_t **last);
 int8_t kalAtoi(uint8_t ch);
 #define kalSnprintf(buf, size, fmt, ...) _kalSnprintf((char *)(buf), (size_t)(size), (const char *)(fmt), ##__VA_ARGS__)
-#define kalScnprintf(buf, size, fmt, ...) kal_scnprintf((char *)(buf), (size_t)(size), (const char *)(fmt), ##__VA_ARGS__)
+#define kalScnprintf kal_scnprintf
 #define kalSprintf(buf, fmt, ...) _kalSprintf((char *)(buf), (const char *)(fmt), ##__VA_ARGS__)
 #define kalStrtokR(_buf, _tok, _saved) strtok_r((int8_t *)(_buf), (const int8_t *)(_tok), (int8_t **)(_saved))
 
@@ -376,6 +384,10 @@ void kalScanReqLog(struct cfg80211_scan_request *request);
 void kalScanResultLog(struct ADAPTER *prAdapter, struct ieee80211_mgmt *mgmt);
 void kalScanLogCacheFlushBSS(struct ADAPTER *prAdapter, const uint16_t logBufLen);
 int kalMaskMemCmp(const void *cs, const void *ct, const void *mask, size_t count);
+const uint8_t *kalFindIeMatchMask(uint8_t eid, const uint8_t *ies, int len,
+    const uint8_t *match, int match_len, int match_offset, const uint8_t *match_mask);
+const uint8_t *kalFindIeExtIE(uint8_t eid, uint8_t exteid, const uint8_t *ies, int len);
+const uint8_t *kalFindVendorIe(uint32_t oui, int type, const uint8_t *ies, int len);
 u_int8_t kalChannelScoSwitch(IN enum nl80211_channel_type channel_type, IN enum ENUM_CHNL_EXT *prChnlSco);
 u_int8_t kalChannelFormatSwitch(IN struct cfg80211_chan_def *channel_def, IN struct ieee80211_channel *channel, IN struct RF_CHANNEL_INFO *prRfChnlInfo);
 void kalRemoveBss(struct GLUE_INFO *prGlueInfo, uint8_t aucBSSID[], uint8_t ucChannelNum, enum ENUM_BAND eBand);
