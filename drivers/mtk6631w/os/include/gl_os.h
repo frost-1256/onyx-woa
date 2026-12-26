@@ -145,6 +145,7 @@ struct FT_IES {
     struct IE_MOBILITY_DOMAIN *prMDIE;
     struct IE_FAST_TRANSITION *prFTIE;
     struct RSN_INFO_ELEM *prRsnIE;
+    struct IE_TIMEOUT_INTERVAL *prTIE;
     uint8_t *pucIEBuf;
     uint32_t u4IeLength;
 };
@@ -206,6 +207,11 @@ struct GLUE_INFO {
 
     uint8_t aucWapiAssocInfoIEs[42];
     uint16_t u2WapiAssocInfoIESz;
+
+#if CFG_ENABLE_WIFI_DIRECT
+    struct GL_P2P_DEV_INFO *prP2PDevInfo;
+    struct GL_P2P_INFO *prP2PInfo[KAL_P2P_NUM];
+#endif
 
     u_int8_t fgWpsActive;
     uint8_t aucWSCIE[GLUE_INFO_WSCIE_LENGTH];

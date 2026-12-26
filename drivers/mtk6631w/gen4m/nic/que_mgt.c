@@ -3321,16 +3321,13 @@ struct SW_RFB *qmHandleRxPackets(IN struct ADAPTER *prAdapter,
 						ETH_SNAP_OUI_LEN;
 					u2MACLen -=
 						ETHER_TYPE_LEN_OFFSET;
-					prCurrSwRfb->pvHeader =
-						(uint8_t *)prCurrSwRfb->pvHeader +
-						u2MACLen;
+					prCurrSwRfb->pvHeader = (uint8_t *)prCurrSwRfb->pvHeader + u2MACLen;
 					kalMemCopy(
 						prCurrSwRfb->pvHeader,
 						prWlanHeader->aucAddr1,
 						MAC_ADDR_LEN);
 					kalMemCopy(
-						(uint8_t *)prCurrSwRfb->pvHeader +
-						MAC_ADDR_LEN,
+						(uint8_t *)prCurrSwRfb->pvHeader + MAC_ADDR_LEN,
 						prWlanHeader->aucAddr2,
 						MAC_ADDR_LEN);
 					prCurrSwRfb->u2PacketLen -=

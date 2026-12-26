@@ -846,7 +846,6 @@ struct MSDU_INFO {
 	uint8_t ucTID;
 #endif
 
-	/* Compose TxDesc in main_thread and place here */
 	uint8_t aucTxDescBuffer[NIC_TX_DESC_AND_PADDING_LENGTH];
 
 #if CFG_SUPPORT_NAN

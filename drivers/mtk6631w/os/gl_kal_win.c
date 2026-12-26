@@ -670,14 +670,14 @@ u_int8_t kalQoSFrameClassifierAndPacketInfo(IN struct GLUE_INFO *prGlueInfo,
     RtlZeroMemory(prTxPktInfo, sizeof(*prTxPktInfo));
     prTxPktInfo->ucPriorityParam = 0;
     prTxPktInfo->u4PacketLen = skb->len;
-    prTxPktInfo->ucMacHeaderLength = ETH_HLEN;
+    RtlCopyMemory(prTxPktInfo->aucEthDestAddr, skb->data, 6);
 
     etype = (uint16_t)(((uint16_t)skb->data[12] << 8) | skb->data[13]);
     if (etype == ETH_P_PAE) {
-        prTxPktInfo->fgIs1X = TRUE;
+        prTxPktInfo->u2Flag |= (uint16_t)BIT(ENUM_PKT_1X);
         prTxPktInfo->ucPriorityParam = 6;
     } else if (etype == ETH_P_ARP) {
-        prTxPktInfo->fgIsARP = TRUE;
+        prTxPktInfo->u2Flag |= (uint16_t)BIT(ENUM_PKT_ARP);
     } else if (etype == ETH_P_IP && skb->len >= ETH_HLEN + 20) {
         uint8_t dscp = (uint8_t)(skb->data[ETH_HLEN + 1] >> 5);
         prTxPktInfo->ucPriorityParam = dscp & 7U;
@@ -685,7 +685,7 @@ u_int8_t kalQoSFrameClassifierAndPacketInfo(IN struct GLUE_INFO *prGlueInfo,
             uint16_t sport = (uint16_t)(((uint16_t)skb->data[ETH_HLEN + 20] << 8) | skb->data[ETH_HLEN + 21]);
             uint16_t dport = (uint16_t)(((uint16_t)skb->data[ETH_HLEN + 22] << 8) | skb->data[ETH_HLEN + 23]);
             if (sport == 67 || sport == 68 || dport == 67 || dport == 68)
-                prTxPktInfo->fgIsDHCP = TRUE;
+                prTxPktInfo->u2Flag |= (uint16_t)BIT(ENUM_PKT_DHCP);
         }
     }
     return TRUE;
@@ -714,15 +714,10 @@ uint32_t kalHardStartXmit(struct sk_buff *prSkb,
     RtlZeroMemory(prSkb->cb, sizeof(prSkb->cb));
     GLUE_SET_PKT_BSS_IDX(prSkb, ucBssIndex);
     GLUE_SET_PKT_TID(prSkb, rTxPktInfo.ucPriorityParam);
-    GLUE_SET_PKT_HEADER_LEN(prSkb, rTxPktInfo.ucMacHeaderLength);
+    GLUE_SET_PKT_HEADER_LEN(prSkb, ETH_HLEN);
     GLUE_SET_PKT_FRAME_LEN(prSkb, (uint16_t)prSkb->len);
     GLUE_SET_PKT_ARRIVAL_TIME(prSkb, kalGetTimeTick());
-    if (rTxPktInfo.fgIs1X)
-        GLUE_SET_PKT_FLAG(prSkb, ENUM_PKT_1X);
-    if (rTxPktInfo.fgIsARP)
-        GLUE_SET_PKT_FLAG(prSkb, ENUM_PKT_ARP);
-    if (rTxPktInfo.fgIsDHCP)
-        GLUE_SET_PKT_FLAG(prSkb, ENUM_PKT_DHCP);
+    GLUE_GET_PKT_PRIVATE_DATA(prSkb)->u2Flag |= rTxPktInfo.u2Flag;
 
     prQueueEntry = GLUE_GET_PKT_QUEUE_ENTRY(prSkb);
     GLUE_ACQUIRE_SPIN_LOCK(prGlueInfo, SPIN_LOCK_TX_QUE);

@@ -25,10 +25,11 @@
 #define __iomem
 #endif
 #define kmemleak_ignore(p)              do { (void)(p); } while (0)
+#define KAL_NEED_IMPLEMENT(...)         (0)
 #define request_mem_region(a, s, n)     ((void *)1)
 #define release_mem_region(a, s)        do { (void)(a); (void)(s); } while (0)
 extern phys_addr_t gConEmiPhyBaseFinal;
-extern unsigned long gConEmiSizeFinal;
+extern uint64_t gConEmiSizeFinal;
 void *ioremap(phys_addr_t pa, size_t sz);
 void iounmap(void *va);
 #ifndef likely
@@ -54,7 +55,7 @@ void iounmap(void *va);
 #define UINT_MAX 0xFFFFFFFFU
 #endif
 
-#define LINUX_VERSION_CODE  0x041300
+#define LINUX_VERSION_CODE  0x040E00
 #define CFG80211_VERSION_CODE LINUX_VERSION_CODE
 #define KERNEL_VERSION(a, b, c) (((a) << 16) + ((b) << 8) + (c))
 
@@ -533,6 +534,11 @@ static __inline void kal_warn_on(uint8_t cond) {
 #define WLAN_AKM_SUITE_8021X_SHA256     0x000FAC05
 #define WLAN_AKM_SUITE_PSK_SHA256       0x000FAC06
 #define WLAN_AKM_SUITE_SAE              0x000FAC08
+
+#define NL80211_SCAN_FLAG_LOW_SPAN      (1U << 8)
+#define NL80211_SCAN_FLAG_LOW_POWER     (1U << 9)
+#define NL80211_SCAN_FLAG_HIGH_ACCURACY (1U << 10)
+#define NL80211_SCAN_FLAG_RANDOM_ADDR   (1U << 3)
 
 enum nl80211_dfs_regions {
     NL80211_DFS_UNSET = 0,

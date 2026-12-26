@@ -13,7 +13,7 @@
 struct HIF_PREALLOC_MEM grMem;
 static struct GLUE_INFO *g_prAxiGlue = NULL;
 phys_addr_t gConEmiPhyBaseFinal = 0;
-unsigned long gConEmiSizeFinal = 0;
+uint64_t gConEmiSizeFinal = 0;
 
 extern struct mt66xx_hif_driver_data mt66xx_driver_data_connac;
 

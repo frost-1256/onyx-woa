@@ -314,6 +314,11 @@ void kalSetWmmUpdateEvent(struct GLUE_INFO *pr);
 void kalSetMdCrashEvent(struct GLUE_INFO *pr);
 void kalSetHifDbgEvent(struct GLUE_INFO *pr);
 void kalSetFwOwnEvent2Hif(struct GLUE_INFO *pr);
+#define kalSetTxEvent2Hif(pr) kalSetEvent(pr)
+#define kalSetTxEvent2Rx(pr)  kalSetEvent(pr)
+#define kalSetTxCmdEvent2Hif(pr) kalSetEvent(pr)
+#define kalSetTxCmdDoneEvent(pr) kalSetEvent(pr)
+#define kalSetRxProcessEvent(pr) kalSetEvent(pr)
 
 u_int8_t kalIsConfigurationExist(IN struct GLUE_INFO *prGlueInfo);
 struct REG_INFO *kalGetConfiguration(IN struct GLUE_INFO *prGlueInfo);

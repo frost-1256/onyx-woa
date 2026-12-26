@@ -670,8 +670,7 @@ uint32_t wlanImageSectionDownloadStage(
 							u4Addr,
 							u4Len,
 							u4DataMode,
-							(uint8_t *)pvFwImageMapFile
-								+ u4Offset,
+							(uint8_t *)(uint8_t *)pvFwImageMapFile + u4Offset,
 						       eDlIdx);
 #endif
 /* For dynamic memory map::End */
@@ -705,7 +704,7 @@ uint32_t wlanImageSectionDownloadStage(
 					prAdapter,
 					u4Addr,
 					u4Len,
-					pvFwImageMapFile + u4Offset,
+					(uint8_t *)pvFwImageMapFile + u4Offset,
 					eDlIdx);
 			}
 #endif
