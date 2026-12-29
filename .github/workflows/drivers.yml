@@ -100,17 +100,17 @@ jobs:
           $tlvg  = Join-Path $inc "wlan\1.0\TlvGenerated_.hpp"
           $wt    = Join-Path $inc "wditypes.hpp"
 
-          Write-Host "=== dot11wdi.h:1..410 ==="
-          Get-Content $dot11 | Select-Object -First 410
+          Write-Host "=== dot11wdi.h tail (1290..end) ==="
+          Get-Content $dot11 | Select-Object -Skip 1289
 
-          Write-Host "=== wditypes.hpp:1..440 ==="
-          Get-Content $wt | Select-Object -First 440
+          Write-Host "=== TlvGenerated_.hpp top (1..160) ==="
+          Get-Content $tlvg | Select-Object -First 160
 
           function Dump-Struct($file, $name) {
             $m = Select-String -Path $file -Pattern "^\s*(typedef\s+)?struct\s+_?$name\b" | Select-Object -First 1
             if ($m) {
               Write-Host "--- $name ($($file.Split('\')[-1]):$($m.LineNumber)) ---"
-              $lines = Get-Content $file | Select-Object -Skip ($m.LineNumber - 1) -First 80
+              $lines = Get-Content $file | Select-Object -Skip ($m.LineNumber - 1) -First 65
               $depth = 0; $seen = $false
               foreach ($l in $lines) {
                 Write-Host $l
@@ -121,86 +121,58 @@ jobs:
             }
           }
 
-          Write-Host "=== TlvGenerated_.hpp structs ==="
+          Write-Host "=== Leaf structs in TlvGenerated_.hpp & wditypes.hpp ==="
           foreach ($s in @(
-            'WDI_GET_ADAPTER_CAPABILITIES_PARAMETERS',
+            'WDI_BYTE_BLOB',
+            'WDI_PRIVATE_BYTE_BLOB',
+            'WDI_STRING_Z',
+            'WDI_SSID',
             'WDI_COMMUNICATION_CAPABILITIES_CONTAINER',
             'WDI_INTERFACE_CAPABILITIES_CONTAINER',
-            'WDI_STATION_ATTRIBUTES_CONTAINER',
-            'WDI_VIRTUALIZATION_ATTRIBUTES_CONTAINER',
+            'WDI_STATION_CAPABILITIES_CONTAINER',
+            'WDI_ALGO_PAIRS_LIST_CONTAINER',
+            'WDI_ALGO_PAIRS',
+            'WDI_VIRTUALIZATION_CAPABILITIES_CONTAINER',
             'WDI_DATAPATH_CAPABILITIES_CONTAINER',
             'WDI_PM_CAPABILITIES_CONTAINER',
-            'WDI_BAND_INFO_CONTAINER',
-            'WDI_PHY_INFO_CONTAINER',
-            'WDI_TASK_CREATE_PORT_PARAMETERS',
-            'WDI_INDICATION_CREATE_PORT_COMPLETE_PARAMETERS',
+            'WDI_BAND_CAPABILITIES_CONTAINER',
+            'WDI_PHY_TYPE_LIST_CONTAINER',
+            'WDI_CHANNEL_MAPPING_CONTAINER',
+            'WDI_CHANNEL_MAPPING_ENTRY',
+            'UINT32_LIST_CONTAINER',
+            'WDI_PHY_CAPABILITIES_CONTAINER',
+            'WDI_PHY_DATA_RATE_LIST_CONTAINER',
+            'WDI_DATA_RATE_ENTRY',
+            'WDI_TASK_CREATE_PORT_PARAMETERS_CONTAINER',
             'WDI_PORT_ATTRIBUTES_CONTAINER',
-            'WDI_TASK_DELETE_PORT_PARAMETERS',
-            'WDI_SCAN_PARAMETERS',
-            'WDI_INDICATION_BSS_ENTRY_LIST_PARAMETERS',
-            'WDI_BSS_ENTRY_CONTAINER',
+            'WDI_TASK_DELETE_PORT_PARAMETERS_CONTAINER',
+            'WDI_SCAN_PARAMETERS_CONTAINER',
+            'WDI_SCAN_DWELL_TIME_CONTAINER',
+            'WDI_CHANNEL_LIST_CONTAINER',
             'WDI_SIGNAL_INFO_CONTAINER',
             'WDI_CHANNEL_INFO_CONTAINER',
-            'WDI_TASK_CONNECT_PARAMETERS',
-            'WDI_CONNECT_PARAMETERS_CONTAINER',
-            'WDI_CONNECT_BSS_ENTRY_CONTAINER',
-            'WDI_INDICATION_ASSOCIATION_RESULT_LIST',
-            'WDI_ASSOCIATION_RESULT_CONTAINER',
-            'WDI_INDICATION_LINK_STATE_CHANGE_PARAMETERS',
-            'WDI_LINK_STATE_CHANGE_PARAMETERS_CONTAINER',
-            'WDI_TASK_DISCONNECT_PARAMETERS',
-            'WDI_INDICATION_DISASSOCIATION_PARAMETERS',
-            'WDI_SET_ADD_CIPHER_KEYS_PARAMETERS',
-            'WDI_SET_CIPHER_KEY_CONTAINER',
-            'WDI_SET_DELETE_CIPHER_KEYS_PARAMETERS',
-            'WDI_DELETE_CIPHER_KEY_CONTAINER',
-            'WDI_SET_DEFAULT_KEY_ID_PARAMETERS',
-            'WDI_SET_PRIVACY_EXEMPTION_LIST_PARAMETERS',
-            'WDI_PRIVACY_EXEMPTION_LIST_CONTAINER',
-            'WDI_SET_MULTICAST_LIST_PARAMETERS',
-            'WDI_SET_RECEIVE_PACKET_FILTER_PARAMETERS',
-            'WDI_SET_RADIO_STATE_PARAMETERS',
-            'WDI_INDICATION_RADIO_STATUS_PARAMETERS',
-            'WDI_TASK_DOT11_RESET_PARAMETERS',
-            'WDI_SET_POWER_PARAMETERS',
-            'WDI_GET_STATISTICS_PARAMETERS',
-            'WDI_TASK_OPEN_PARAMETERS',
-            'WDI_TASK_CLOSE_PARAMETERS'
-          )) {
-            Dump-Struct $tlvg $s
-          }
-          Write-Host "=== Also list all struct names referenced in key messages ==="
-          Select-String -Path $tlvg -Pattern "^\s*struct\s+WDI_(COMMUNICATION|INTERFACE|STATION|VIRTUALIZATION|DATAPATH|PM|BAND|PHY|BSS_ENTRY|SIGNAL|CHANNEL|CONNECT|ASSOC|LINK_STATE|DISASSOC|CIPHER|KEY|PRIVACY|RADIO|PORT|STATISTICS|SCAN|RESET)" |
-            ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" }
-          Write-Host "=== Dump referenced sub-structs from TlvGenerated_.hpp ==="
-          foreach ($s in @(
-            'WDI_SET_ADD_CIPHER_KEYS_CONTAINER',
-            'WDI_SET_DELETE_CIPHER_KEYS_CONTAINER',
-            'WDI_CIPHER_KEY_DESCRIPTOR_CONTAINER',
-            'WDI_CIPHER_KEY_INFO_CONTAINER',
-            'WDI_CIPHER_KEY_TYPE_INFO_CONTAINER',
-            'WDI_COMMUNICATION_ATTRIBUTES_CONTAINER',
-            'WDI_INTERFACE_ATTRIBUTES_CONTAINER',
-            'WDI_DATAPATH_ATTRIBUTES_CONTAINER',
-            'WDI_BAND_CAPABILITIES_CONTAINER',
-            'WDI_BSS_ENTRY_SIGNAL_INFO_CONTAINER',
-            'WDI_BSS_ENTRY_CHANNEL_INFO_CONTAINER',
+            'WDI_AGE_INFO_CONTAINER',
+            'WDI_CONNECTION_SETTINGS_CONTAINER',
+            'WDI_AUTH_ALGORITHM_LIST_CONTAINER',
+            'WDI_CIPHER_ALGORITHM_LIST_CONTAINER',
+            'WDI_ADDRESS_LIST_CONTAINER',
             'WDI_ASSOCIATION_RESULT_PARAMETERS_CONTAINER',
-            'WDI_LINK_QUALITY_ENTRY_CONTAINER',
-            'WDI_LINK_STATE_CHANGE_DATA_CONTAINER',
-            'WDI_PRIVACY_EXEMPTION_CONTAINER',
-            'WDI_CREATE_PORT_PARAMETERS_CONTAINER',
+            'WDI_LINK_STATE_CHANGE_PARAMETERS_CONTAINER',
             'WDI_DISCONNECT_PARAMETERS_CONTAINER',
-            'WDI_SCAN_MODE_PARAMETERS_CONTAINER',
-            'WDI_SCAN_DWELL_TIME_CONTAINER',
-            'WDI_BAND_CHANNEL_LIST_CONTAINER',
+            'WDI_DISCONNECT_INDICATION_PARAMETERS_CONTAINER',
+            'WDI_CIPHER_KEY_ID_CONTAINER',
+            'WDI_CIPHER_KEY_TYPE_INFO_CONTAINER',
+            'WDI_RECEIVE_SEQUENCE_COUNT_CONTAINER',
+            'WDI_CIPHER_KEY_TKIP_INFO_CONTAINER',
+            'WDI_SET_DEFAULT_KEY_ID_CONTAINER',
+            'WDI_PRIVACY_EXEMPTION_LIST_CONTAINER',
+            'WDI_RADIO_STATUS_CONTAINER',
             'WDI_DOT11_RESET_PARAMETERS_CONTAINER',
-            'WDI_INDICATION_RADIO_STATUS_CONTAINER',
-            'WDI_SET_RADIO_STATE_CONTAINER',
-            'WDI_PHY_STATISTICS_CONTAINER',
-            'WDI_MAC_STATISTICS_CONTAINER'
+            'WDI_MAC_STATISTICS_CONTAINER',
+            'WDI_PHY_STATISTICS_CONTAINER'
           )) {
             Dump-Struct $tlvg $s
+            Dump-Struct $wt $s
           }
 
       - name: Set up MSBuild
