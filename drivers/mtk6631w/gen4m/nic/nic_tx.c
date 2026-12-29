@@ -3243,11 +3243,9 @@ u_int8_t nicTxProcessCmdDataPacket(IN struct ADAPTER *prAdapter,
 	/* Set packet type to data to fill correct TxD */
 	prMsduInfo->ucPacketType = TX_PACKET_TYPE_DATA;
 
-#if CFG_SUPPORT_MULTITHREAD
+	/* Compose TXD unconditionally (single-threaded path sends via nicTxCmd -> aucTxDescBuffer) */
 	nicTxFillDesc(prAdapter, prMsduInfo,
 		      prMsduInfo->aucTxDescBuffer, NULL);
-	/* DBGLOG_MEM32(HAL, ERROR, prMsduInfo->aucTxDescBuffer, 64); */
-#endif
 
 	/*
 	 * Adjust TxD for command data after fill description
@@ -3340,10 +3338,9 @@ u_int8_t nicTxProcessMngPacket(IN struct ADAPTER *prAdapter,
 		nicTxSetPktLowestFixedRate(prAdapter, prMsduInfo);
 #endif
 	}
-#if CFG_SUPPORT_MULTITHREAD
+	/* Compose MGMT TXD unconditionally (single-threaded path sends via nicTxCmd -> aucTxDescBuffer) */
 	nicTxFillDesc(prAdapter, prMsduInfo,
 		      prMsduInfo->aucTxDescBuffer, NULL);
-#endif
 
 	return TRUE;
 }

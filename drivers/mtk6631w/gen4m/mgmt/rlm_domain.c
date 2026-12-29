@@ -524,6 +524,8 @@ u_int8_t rlmIsValidChnl(struct ADAPTER *prAdapter, uint8_t ucNumOfChannel,
 
 	prGlueInfo = prAdapter->prGlueInfo;
 	prWiphy = wlanGetWiphy();
+	if (!prWiphy)
+		return FALSE;
 
 #if (CFG_SUPPORT_WIFI_6G == 1)
 	if (eBand == BAND_6G) {
@@ -810,6 +812,8 @@ void rlmDomainSendDomainInfoCmd_V2(struct ADAPTER *prAdapter)
 
 
 	pWiphy = wlanGetWiphy();
+	if (!pWiphy)
+		return;
 	if (pWiphy->bands[KAL_BAND_2GHZ] != NULL)
 		max_channel_count += pWiphy->bands[KAL_BAND_2GHZ]->n_channels;
 	if (pWiphy->bands[KAL_BAND_5GHZ] != NULL)

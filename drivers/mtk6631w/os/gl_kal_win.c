@@ -200,7 +200,7 @@ void kal_vfree(void *addr)
  * ------------------------------------------------------------------------- */
 struct sk_buff *kal_dev_alloc_skb(unsigned int length)
 {
-    const unsigned int headroom = 128U;
+    const unsigned int headroom = 256U;
     unsigned int total = (unsigned int)sizeof(struct sk_buff) + headroom + length + 64U;
     struct sk_buff *skb = (struct sk_buff *)kalMemAllocWin(total, PHY_MEM_TYPE);
     if (!skb)
@@ -690,7 +690,7 @@ void kalResetPacket(IN struct GLUE_INFO *prGlueInfo, IN void *prPacket)
     struct sk_buff *skb = (struct sk_buff *)prPacket;
     (void)prGlueInfo;
     if (skb) {
-        skb->data = skb->head + 128U;
+        skb->data = skb->head + 256U;
         skb->tail = skb->data;
         skb->len  = 0;
     }
@@ -955,8 +955,11 @@ uint32_t kalRxIndicateOnePkt(IN struct GLUE_INFO *prGlueInfo, IN void *pvPkt)
 uint32_t kalRxIndicatePkts(IN struct GLUE_INFO *prGlueInfo, IN void *apvPkts[], IN uint8_t ucPktNum)
 {
     for (uint8_t i = 0; i < ucPktNum; i++) {
-        if (apvPkts[i])
-            kalRxIndicateOnePkt(prGlueInfo, apvPkts[i]);
+        if (apvPkts[i]) {
+            void *pkt = apvPkts[i];
+            apvPkts[i] = NULL;
+            kalRxIndicateOnePkt(prGlueInfo, pkt);
+        }
     }
     return WLAN_STATUS_SUCCESS;
 }
@@ -1274,6 +1277,8 @@ static void kalProcessTxReqWin(struct GLUE_INFO *prGlueInfo, u_int8_t *pfgNeedHw
             if (KAL_GET_PKT_IS1X(prSkb)) {
                 if (wlanProcessSecurityFrame(prGlueInfo->prAdapter, prSkb)) {
                     status = WLAN_STATUS_SUCCESS;
+                    if (prGlueInfo->i4TxPendingFrameNum > 0)
+                        GLUE_DEC_REF_CNT(prGlueInfo->i4TxPendingFrameNum);
                     GLUE_INC_REF_CNT(prGlueInfo->i4TxPendingSecurityFrameNum);
                 } else {
                     status = WLAN_STATUS_RESOURCES;

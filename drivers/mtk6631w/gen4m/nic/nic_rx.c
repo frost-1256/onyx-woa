@@ -4193,6 +4193,8 @@ void nicRxProcessRFBs(IN struct ADAPTER *prAdapter)
 				kalRxIndicatePkts(prAdapter->prGlueInfo,
 				  prRxCtrl->apvIndPacket,
 				  (uint32_t) prRxCtrl->ucNumIndPacket);
+				prRxCtrl->ucNumIndPacket = 0;
+				prRxCtrl->ucNumRetainedPacket = 0;
 #endif
 #endif
 				kalPerMonStart(prAdapter->prGlueInfo);

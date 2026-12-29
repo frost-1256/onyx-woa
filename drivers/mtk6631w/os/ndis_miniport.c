@@ -276,12 +276,17 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
         QUEUE_INITIALIZE(&g->rTxQueue);
         QUEUE_INITIALIZE(&g->rCmdQueue);
 
+        pAd->Wiphy.bands[KAL_BAND_2GHZ] = &mtk_band_2ghz;
+        pAd->Wiphy.bands[KAL_BAND_5GHZ] = &mtk_band_5ghz;
+        pAd->Wiphy.priv = g;
+
         pAd->NetDev.dev_addr = pAd->NetDev.dev_addr_buf;
         pAd->NetDev.mtu = ETH_DATA_LEN;
         pAd->NetDev.ieee80211_ptr = &pAd->Wdev;
         pAd->NetDev.priv = &pAd->NetDevPriv;
         pAd->NetDevPriv.prGlueInfo = g;
         pAd->NetDevPriv.ucBssIdx = 0;
+        pAd->Wdev.wiphy = &pAd->Wiphy;
         pAd->Wdev.netdev = &pAd->NetDev;
         gprWdev[0] = &pAd->Wdev;
 
@@ -336,6 +341,9 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
             aucDebugModule[i] = DBG_CLASS_ERROR | DBG_CLASS_WARN | DBG_CLASS_STATE;
         aucDebugModule[DBG_INIT_IDX] = 0xFF;
         aucDebugModule[DBG_HAL_IDX]  = DBG_CLASS_ERROR | DBG_CLASS_WARN | DBG_CLASS_STATE | DBG_CLASS_INFO;
+        aucDebugModule[DBG_AIS_IDX]  = DBG_CLASS_ERROR | DBG_CLASS_WARN | DBG_CLASS_STATE | DBG_CLASS_INFO;
+        aucDebugModule[DBG_SAA_IDX]  = DBG_CLASS_ERROR | DBG_CLASS_WARN | DBG_CLASS_STATE | DBG_CLASS_INFO;
+        aucDebugModule[DBG_RSN_IDX]  = DBG_CLASS_ERROR | DBG_CLASS_WARN | DBG_CLASS_STATE | DBG_CLASS_INFO;
         onyx_log_printf("STAGE 30: DONE!\n");
     }
 
@@ -791,11 +799,17 @@ static NTSTATUS onyx_ioctl_connect(struct ONYX_ADAPTER *pAd, const ONYX_CONNECT_
     RtlCopyMemory(pAd->Ssid, req->Ssid, req->SsidLen);
 
     if (req->UseWpa2) {
+        uint32_t grpCipher = IW_AUTH_CIPHER_CCMP;
+        if (req->RsnIeLen >= 8 && req->RsnIe[0] == 0x30 &&
+            req->RsnIe[4] == 0x00 && req->RsnIe[5] == 0x0F &&
+            req->RsnIe[6] == 0xAC && req->RsnIe[7] == 0x02) {
+            grpCipher = IW_AUTH_CIPHER_TKIP;
+        }
         g->rWpaInfo[0].u4WpaVersion     = IW_AUTH_WPA_VERSION_WPA2;
         g->rWpaInfo[0].u4AuthAlg        = IW_AUTH_ALG_OPEN_SYSTEM;
         g->rWpaInfo[0].u4KeyMgmt        = IW_AUTH_KEY_MGMT_PSK;
         g->rWpaInfo[0].u4CipherPairwise = IW_AUTH_CIPHER_CCMP;
-        g->rWpaInfo[0].u4CipherGroup    = IW_AUTH_CIPHER_CCMP;
+        g->rWpaInfo[0].u4CipherGroup    = grpCipher;
         g->rWpaInfo[0].fgPrivacyInvoke  = TRUE;
         authMode  = AUTH_MODE_WPA2_PSK;
         encStatus = ENUM_ENCRYPTION3_ENABLED;
@@ -814,6 +828,8 @@ static NTSTATUS onyx_ioctl_connect(struct ONYX_ADAPTER *pAd, const ONYX_CONNECT_
     kalIoctl(g, wlanoidSetEncryptionStatus, &encStatus, sizeof(encStatus), FALSE, FALSE, TRUE, &qlen);
 
     RtlZeroMemory(&rConn, sizeof(rConn));
+    rConn.ucBssIdx = (g->prAdapter && g->prAdapter->prAisBssInfo[0])
+                         ? g->prAdapter->prAisBssInfo[0]->ucBssIndex : 0;
     rConn.pucSsid = (uint8_t *)req->Ssid;
     rConn.u4SsidLen = req->SsidLen;
     if ((req->Bssid[0] | req->Bssid[1] | req->Bssid[2] | req->Bssid[3] | req->Bssid[4] | req->Bssid[5]) != 0) {
@@ -846,7 +862,10 @@ static NTSTATUS onyx_ioctl_add_key(struct ONYX_ADAPTER *pAd, const ONYX_ADD_KEY_
 
     RtlZeroMemory(&rKey, sizeof(rKey));
     rKey.u4Length = sizeof(rKey);
-    rKey.u4KeyIndex = req->KeyIndex | (req->IsPairwise ? (1U << 30) : 0U) | (1U << 31);
+    rKey.ucBssIdx = (pAd->prGlueInfo->prAdapter && pAd->prGlueInfo->prAdapter->prAisBssInfo[0])
+                        ? pAd->prGlueInfo->prAdapter->prAisBssInfo[0]->ucBssIndex : 0;
+    /* STA pairwise key needs IS_UNICAST_KEY|IS_TRANSMIT_KEY; STA GTK is RX-only (neither bit)! */
+    rKey.u4KeyIndex = req->KeyIndex | (req->IsPairwise ? (IS_UNICAST_KEY | IS_TRANSMIT_KEY) : 0U);
     rKey.u4KeyLength = req->KeyLen;
     RtlCopyMemory(rKey.arBSSID, req->Bssid, 6);
     RtlCopyMemory(rKey.aucKeyMaterial, req->KeyData, req->KeyLen);

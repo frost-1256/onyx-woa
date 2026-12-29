@@ -382,15 +382,20 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
                best->Channel, best->Rssi);
     }
 
-    /* Standard WPA2-PSK CCMP RSN IE (22 bytes) */
-    static const uint8_t rsn_ie[22] = {
+    /* Standard WPA2-PSK CCMP RSN IE (22 bytes); mirror AP group cipher if TKIP */
+    uint8_t rsn_ie[22] = {
         0x30, 0x14, 0x01, 0x00,
-        0x00, 0x0F, 0xAC, 0x04, /* Group cipher: CCMP */
+        0x00, 0x0F, 0xAC, 0x04, /* Group cipher: CCMP (may switch to TKIP below) */
         0x01, 0x00, 0x00, 0x0F, 0xAC, 0x04, /* Pairwise: CCMP */
         0x01, 0x00, 0x00, 0x0F, 0xAC, 0x02, /* AKM: PSK */
         0x00, 0x00 /* RSN caps */
     };
     if (req.UseWpa2) {
+        if (best && best->RsnIeLen >= 8 && best->RsnIe[0] == 0x30 &&
+            best->RsnIe[4] == 0x00 && best->RsnIe[5] == 0x0F && best->RsnIe[6] == 0xAC) {
+            rsn_ie[7] = best->RsnIe[7];
+            printf("AP RSN group cipher suite=00:0F:AC:%02X\n", rsn_ie[7]);
+        }
         req.RsnIeLen = sizeof(rsn_ie);
         memcpy(req.RsnIe, rsn_ie, sizeof(rsn_ie));
     }
@@ -427,7 +432,18 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
 
     ONYX_EAPOL_FRAME m1, m2, m3, m4;
     printf("Waiting for EAPOL M1...\n");
-    if (wait_eapol(h, &m1, 8000) != 0 || m1.Length < 99) {
+    int got_m1 = 0;
+    for (int tries = 0; tries < 8; tries++) {
+        if (wait_eapol(h, &m1, 8000) != 0) break;
+        if (m1.Length < 99 || m1.Data[1] != 0x03) continue;
+        uint16_t kinfo = (uint16_t)(((uint16_t)m1.Data[5] << 8) | m1.Data[6]);
+        printf("RX EAPOL len=%u ver=%u kinfo=0x%04X\n", m1.Length, m1.Data[0], kinfo);
+        if ((kinfo & 0x01C8) == 0x0088) { /* Pairwise | Ack, !Install, !MIC */
+            got_m1 = 1;
+            break;
+        }
+    }
+    if (!got_m1) {
         fprintf(stderr, "Timed out waiting for EAPOL M1!\n");
         return 1;
     }
@@ -440,7 +456,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
     memset(&m2, 0, sizeof(m2));
     memcpy(m2.DestAddr, st.Bssid, 6);
     memcpy(m2.SrcAddr, st.MacAddr, 6);
-    m2.Data[0] = 0x01; /* EAPOL v1 */
+    m2.Data[0] = (m1.Data[0] >= 1 && m1.Data[0] <= 2) ? m1.Data[0] : 0x01;
     m2.Data[1] = 0x03; /* EAPOL-Key */
     uint16_t body2 = (uint16_t)(95 + sizeof(rsn_ie));
     m2.Data[2] = (uint8_t)(body2 >> 8); m2.Data[3] = (uint8_t)body2;
@@ -464,7 +480,18 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
     }
 
     printf("Waiting for EAPOL M3...\n");
-    if (wait_eapol(h, &m3, 8000) != 0 || m3.Length < 99) {
+    int got_m3 = 0;
+    for (int tries = 0; tries < 8; tries++) {
+        if (wait_eapol(h, &m3, 8000) != 0) break;
+        if (m3.Length < 99 || m3.Data[1] != 0x03) continue;
+        uint16_t kinfo = (uint16_t)(((uint16_t)m3.Data[5] << 8) | m3.Data[6]);
+        printf("RX EAPOL len=%u ver=%u kinfo=0x%04X\n", m3.Length, m3.Data[0], kinfo);
+        if ((kinfo & 0x01C8) == 0x01C8) { /* Pairwise | Ack | Install | MIC */
+            got_m3 = 1;
+            break;
+        }
+    }
+    if (!got_m3) {
         fprintf(stderr, "Timed out waiting for EAPOL M3!\n");
         return 1;
     }
@@ -473,7 +500,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
     memset(&m4, 0, sizeof(m4));
     memcpy(m4.DestAddr, st.Bssid, 6);
     memcpy(m4.SrcAddr, st.MacAddr, 6);
-    m4.Data[0] = 0x01; m4.Data[1] = 0x03;
+    m4.Data[0] = m2.Data[0]; m4.Data[1] = 0x03;
     m4.Data[2] = 0x00; m4.Data[3] = 95;
     m4.Data[4] = 0x02;
     m4.Data[5] = 0x03; m4.Data[6] = 0x0A; /* v2 | Pairwise | MIC | Secure */
@@ -518,7 +545,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
                         kreq.IsPairwise = 0;
                         kreq.Cipher = (gtk_len == 32) ? 1 : 0;
                         kreq.KeyLen = gtk_len;
-                        memset(kreq.Bssid, 0xFF, 6);
+                        memcpy(kreq.Bssid, st.Bssid, 6);
                         memcpy(kreq.KeyData, plain + off + 8, gtk_len);
                         memcpy(kreq.Rsc, m3.Data + 65, 8);
                         DeviceIoControl(h, IOCTL_ONYX_WIFI_ADD_KEY, &kreq, sizeof(kreq), NULL, 0, &br, NULL);

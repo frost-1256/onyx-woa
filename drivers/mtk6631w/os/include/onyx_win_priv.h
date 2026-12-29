@@ -36,6 +36,7 @@ struct ONYX_ADAPTER {
 
     /* gen4m glue & adapter state */
     struct GLUE_INFO *prGlueInfo;
+    struct wiphy Wiphy;
     struct net_device NetDev;
     struct wireless_dev Wdev;
     struct platform_device PlatDev;

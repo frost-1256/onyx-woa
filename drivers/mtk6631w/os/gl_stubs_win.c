@@ -11,6 +11,37 @@ uint64_t u8ResetTime = 0;
 u_int8_t wlan_fb_power_down = FALSE;
 struct wireless_dev *gprWdev[KAL_AIS_NUM] = { NULL };
 
+/* Static 2.4 GHz and 5 GHz channel tables for wiphy->bands[] (rlmIsValidChnl / scan) */
+#define ONYX_CH2G(ch, freq) { NL80211_BAND_2GHZ, (freq), (ch), 0, 30, NL80211_DFS_AVAILABLE }
+#define ONYX_CH5G(ch, freq) { NL80211_BAND_5GHZ, (freq), (ch), 0, 30, NL80211_DFS_AVAILABLE }
+
+static struct ieee80211_channel g_mtk_2ghz_channels[] = {
+    ONYX_CH2G(1, 2412),  ONYX_CH2G(2, 2417),  ONYX_CH2G(3, 2422),  ONYX_CH2G(4, 2427),
+    ONYX_CH2G(5, 2432),  ONYX_CH2G(6, 2437),  ONYX_CH2G(7, 2442),  ONYX_CH2G(8, 2447),
+    ONYX_CH2G(9, 2452),  ONYX_CH2G(10, 2457), ONYX_CH2G(11, 2462), ONYX_CH2G(12, 2467),
+    ONYX_CH2G(13, 2472), ONYX_CH2G(14, 2484),
+};
+
+static struct ieee80211_channel g_mtk_5ghz_channels[] = {
+    ONYX_CH5G(36, 5180),  ONYX_CH5G(40, 5200),  ONYX_CH5G(44, 5220),  ONYX_CH5G(48, 5240),
+    ONYX_CH5G(52, 5260),  ONYX_CH5G(56, 5280),  ONYX_CH5G(60, 5300),  ONYX_CH5G(64, 5320),
+    ONYX_CH5G(100, 5500), ONYX_CH5G(104, 5520), ONYX_CH5G(108, 5540), ONYX_CH5G(112, 5560),
+    ONYX_CH5G(116, 5580), ONYX_CH5G(120, 5600), ONYX_CH5G(124, 5620), ONYX_CH5G(128, 5640),
+    ONYX_CH5G(132, 5660), ONYX_CH5G(136, 5680), ONYX_CH5G(140, 5700), ONYX_CH5G(144, 5720),
+    ONYX_CH5G(149, 5745), ONYX_CH5G(153, 5765), ONYX_CH5G(157, 5785), ONYX_CH5G(161, 5805),
+    ONYX_CH5G(165, 5825),
+};
+
+struct ieee80211_supported_band mtk_band_2ghz = {
+    g_mtk_2ghz_channels,
+    (int)ARRAY_SIZE(g_mtk_2ghz_channels)
+};
+
+struct ieee80211_supported_band mtk_band_5ghz = {
+    g_mtk_5ghz_channels,
+    (int)ARRAY_SIZE(g_mtk_5ghz_channels)
+};
+
 union PFMU_PROFILE_TAG1 g_rPfmuTag1;
 union PFMU_PROFILE_TAG2 g_rPfmuTag2;
 union PFMU_DATA g_rPfmuData;
