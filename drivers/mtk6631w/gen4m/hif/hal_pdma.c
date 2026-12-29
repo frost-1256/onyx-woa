@@ -1579,7 +1579,8 @@ void halRxReceiveRFBs(IN struct ADAPTER *prAdapter, uint32_t u4Port,
 				&prSwRfb->rQueEntry);
 			KAL_RELEASE_SPIN_LOCK(prAdapter, SPIN_LOCK_RX_FREE_QUE);
 			DBGLOG(RX, TEMP, "fgStatus:%d\n", fgStatus);
-			continue;
+			/* Stop draining this ring rather than retrying the same stalled descriptor */
+			break;
 		}
 
 		prRxStatus = prSwRfb->prRxStatus;
@@ -2974,12 +2975,12 @@ static void halDefaultProcessSoftwareInterrupt(
 
 	kalDevRegRead(prGlueInfo, MCU2HOST_SW_INT_STA, &u4Status);
 	prErrRecoveryCtrl->u4BackupStatus = u4Status;
+	if (u4Status)
+		kalDevRegWrite(prGlueInfo, MCU2HOST_SW_INT_STA, u4Status);
 	if (u4Status & ERROR_DETECT_MASK) {
 		prErrRecoveryCtrl->u4Status = u4Status;
-		kalDevRegWrite(prGlueInfo, MCU2HOST_SW_INT_STA,
-			ERROR_DETECT_MASK);
 		halHwRecoveryFromError(prAdapter);
-	} else
+	} else if (u4Status)
 		DBGLOG(HAL, TRACE, "undefined SER status[0x%x].\n", u4Status);
 }
 

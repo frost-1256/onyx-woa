@@ -3829,8 +3829,8 @@ void nicFreeScanResultIE(IN struct ADAPTER *prAdapter,
 	u4MoveSize = prAdapter->rWlanInfo.u4ScanIEBufferUsage -
 		     u4ReserveSize - u4FreeSize;
 
-	/* 1. rest of buffer to move forward */
-	kalMemCopy(pucPivot, pucMovePivot, u4MoveSize);
+	/* 1. rest of buffer to move forward (overlapping range -> use kalMemMove!) */
+	kalMemMove(pucPivot, pucMovePivot, u4MoveSize);
 
 	/* 1.1 modify pointers */
 	for (i = 0; i < prAdapter->rWlanInfo.u4ScanResultNum; i++) {
@@ -3848,7 +3848,7 @@ void nicFreeScanResultIE(IN struct ADAPTER *prAdapter,
 
 	/* 1.2 reset the freed one */
 	prAdapter->rWlanInfo.arScanResult[u4Idx].u4IELength = 0;
-	prAdapter->rWlanInfo.apucScanResultIEs[i] = NULL;
+	prAdapter->rWlanInfo.apucScanResultIEs[u4Idx] = NULL;
 
 	/* 2. reduce IE buffer usage */
 	prAdapter->rWlanInfo.u4ScanIEBufferUsage -= u4FreeSize;

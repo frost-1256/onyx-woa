@@ -1869,7 +1869,10 @@ uint32_t wlanProcessCommandQueue(IN struct ADAPTER
 
 				QUEUE_INSERT_TAIL(prMergeCmdQue, prQueueEntry);
 				break;
-			} else if (rStatus == WLAN_STATUS_PENDING) {
+			}
+			if (prAdapter->prGlueInfo->i4TxPendingCmdNum > 0)
+				GLUE_DEC_REF_CNT(prAdapter->prGlueInfo->i4TxPendingCmdNum);
+			if (rStatus == WLAN_STATUS_PENDING) {
 				/* command packet which needs further handling
 				 * upon response
 				 */

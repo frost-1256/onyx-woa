@@ -407,7 +407,7 @@ static void onyx_hw_mask_irq(struct ONYX_ADAPTER *pAd)
     KeMemoryBarrier();
 }
 
-static void onyx_hw_unmask_irq(struct ONYX_ADAPTER *pAd)
+static void onyx_hw_unmask_irq_dirql(struct ONYX_ADAPTER *pAd)
 {
     uint8_t *csr;
     if (!pAd || !pAd->CsrVa || !pAd->IrqArmed)
@@ -416,11 +416,24 @@ static void onyx_hw_unmask_irq(struct ONYX_ADAPTER *pAd)
 
     writel(1U, csr + 0x7008U);
     if ((readl(csr + 0x7000U) & 0x1U) == 0U) {
-        uint32_t msk = pAd->SavedWpdmaIntMsk ? pAd->SavedWpdmaIntMsk : 0x40088003U;
+        /* 0x20080093 = rx_done_0/1 + tx_done(0,3,15) + mcu2host_sw_int_ena (bit 29) */
+        uint32_t msk = pAd->SavedWpdmaIntMsk ? pAd->SavedWpdmaIntMsk : 0x20080093U;
         writel(msk, csr + 0x4204U);
         (void)readl(csr + 0x4204U);
     }
     KeMemoryBarrier();
+}
+
+static BOOLEAN onyx_sync_mask_irq(PVOID ctx)
+{
+    onyx_hw_mask_irq((struct ONYX_ADAPTER *)ctx);
+    return TRUE;
+}
+
+static BOOLEAN onyx_sync_unmask_irq(PVOID ctx)
+{
+    onyx_hw_unmask_irq_dirql((struct ONYX_ADAPTER *)ctx);
+    return TRUE;
 }
 
 void onyx_axi_filter_int_msk(uint32_t *pu4Val)
@@ -436,14 +449,24 @@ void onyx_axi_filter_int_msk(uint32_t *pu4Val)
 
 void enable_irq(unsigned int irq)
 {
+    struct ONYX_ADAPTER *pAd = g_pOnyxAdapter;
     (void)irq;
-    onyx_hw_unmask_irq(g_pOnyxAdapter);
+    if (!pAd) return;
+    if (pAd->InterruptHandle && KeGetCurrentIrql() <= DISPATCH_LEVEL)
+        NdisMSynchronizeWithInterruptEx(pAd->InterruptHandle, 0, onyx_sync_unmask_irq, pAd);
+    else
+        onyx_hw_unmask_irq_dirql(pAd);
 }
 
 void disable_irq_nosync(unsigned int irq)
 {
+    struct ONYX_ADAPTER *pAd = g_pOnyxAdapter;
     (void)irq;
-    onyx_hw_mask_irq(g_pOnyxAdapter);
+    if (!pAd) return;
+    if (pAd->InterruptHandle && KeGetCurrentIrql() <= DISPATCH_LEVEL)
+        NdisMSynchronizeWithInterruptEx(pAd->InterruptHandle, 0, onyx_sync_mask_irq, pAd);
+    else
+        onyx_hw_mask_irq(pAd);
 }
 
 /* Called at DIRQL from NDIS MiniportInterrupt */

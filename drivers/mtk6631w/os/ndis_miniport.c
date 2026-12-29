@@ -273,6 +273,7 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
         init_completion(&g->rPendComp);
         init_completion(&g->rAisChGrntComp);
         init_waitqueue_head(&g->waitq);
+        kalOsTimerInitialize(g, kalTimeoutHandler);
         QUEUE_INITIALIZE(&g->rTxQueue);
         QUEUE_INITIALIZE(&g->rCmdQueue);
 
@@ -389,10 +390,11 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
             onyx_log_printf("INIT: PsCreateSystemThread failed 0x%08x\n", (unsigned)st);
             return st;
         }
+        /* Keep DRV_OWN pinned while active so halSetFWOwn never gates WPDMA clocks
+         * concurrently with DIRQL onyx_axi_isr (eliminates MT8168 AXI bus hang). */
         wlanAcquirePowerControl(prAdapter);
         pAd->IrqArmed = 1;
         halEnableInterrupt(prAdapter);
-        wlanReleasePowerControl(prAdapter);
     }
 
     {
@@ -767,6 +769,8 @@ static NTSTATUS onyx_ioctl_scan_start(struct ONYX_ADAPTER *pAd)
     KeClearEvent(&pAd->ScanDoneEvent);
 
     RtlZeroMemory(&rScanReq, sizeof(rScanReq));
+    if (pAd->prGlueInfo->prAdapter && pAd->prGlueInfo->prAdapter->prAisBssInfo[0])
+        rScanReq.ucBssIndex = pAd->prGlueInfo->prAdapter->prAisBssInfo[0]->ucBssIndex;
     rStatus = kalIoctl(pAd->prGlueInfo, wlanoidSetBssidListScanExt,
                        &rScanReq, sizeof(rScanReq), FALSE, FALSE, TRUE, &qlen);
     onyx_log_printf("IOCTL: SCAN_START rc=0x%x\n", rStatus);

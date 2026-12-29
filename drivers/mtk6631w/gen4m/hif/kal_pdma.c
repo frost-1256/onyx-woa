@@ -319,7 +319,7 @@ static bool kalWaitRxDmaDone(struct GLUE_INFO *prGlueInfo,
 	volatile struct RXD_STRUCT *vpRxD = (volatile struct RXD_STRUCT *)pRxD;
 
 	for (u4Count = 0; (rmb(), vpRxD->DMADONE == 0); u4Count++) {
-		if (u4Count > DMA_DONE_WAITING_COUNT) {
+		if (u4Count > 40U) {
 			kalDevRegRead(prGlueInfo, prRxRing->hw_didx_addr,
 				      &prRxRing->RxDmaIdx);
 			DBGLOG(HAL, INFO,
@@ -328,7 +328,7 @@ static bool kalWaitRxDmaDone(struct GLUE_INFO *prGlueInfo,
 			return false;
 		}
 
-		kalMdelay(DMA_DONE_WAITING_TIME);
+		kalUsleep_range(50, 100);
 	}
 	return true;
 }
@@ -536,6 +536,14 @@ void kalDevReadIntStatus(IN struct ADAPTER *prAdapter,
 	struct GL_HIF_INFO *prHifInfo = &prAdapter->prGlueInfo->rHifInfo;
 
 	*pu4IntStatus = 0;
+
+	/* Clear any latched CONN_HIF_ON_IRQ_STAT (0x7004) bits to prevent SPI 244 storm */
+	{
+		uint32_t u4OnStat = 0;
+		HAL_MCR_RD(prAdapter, CONN_HIF_ON_IRQ_STAT, &u4OnStat);
+		if (u4OnStat)
+			HAL_MCR_WR(prAdapter, CONN_HIF_ON_IRQ_STAT, u4OnStat);
+	}
 
 	HAL_MCR_RD(prAdapter, WPDMA_INT_STA, &u4RegValue);
 
