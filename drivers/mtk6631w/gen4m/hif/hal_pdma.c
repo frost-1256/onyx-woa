@@ -2244,7 +2244,8 @@ void halWpdmaProcessCmdDmaDone(IN struct GLUE_INFO *prGlueInfo,
 		PacketPa = prTxRing->Cell[u4SwIdx].PacketPa;
 		pTxD = (struct TXD_STRUCT *) prTxRing->Cell[u4SwIdx].AllocVa;
 
-		if (pTxD->DMADONE == 0)
+		rmb();
+		if (((volatile struct TXD_STRUCT *)pTxD)->DMADONE == 0)
 			break;
 
 		log_dbg(HAL, TRACE, "DMA done: port[%u] dma[%u] idx[%u] done[%u] pkt[0x%p] used[%u]\n",
@@ -2739,6 +2740,8 @@ bool halWpdmaWriteAmsdu(struct GLUE_INFO *prGlueInfo,
 	struct list_head *prCur, *prNext;
 	struct TX_DATA_REQ *prTxReq;
 	struct MSDU_TOKEN_ENTRY *prFillToken = NULL, *prToken = NULL;
+	struct MSDU_TOKEN_ENTRY *aprTokens[16] = { NULL };
+	uint32_t u4Acquired = 0;
 	struct MSDU_INFO *prMsduInfo;
 	struct AMSDU_MAC_TX_DESC *prTxD = NULL;
 	struct sk_buff *prSkb;
@@ -2780,8 +2783,13 @@ bool halWpdmaWriteAmsdu(struct GLUE_INFO *prGlueInfo,
 					      prMsduInfo->ucBssIndex);
 		if (!prToken) {
 			DBGLOG(HAL, ERROR, "Write AMSDU acquire token fail\n");
+			while (u4Acquired > 0)
+				halReturnMsduToken(prGlueInfo->prAdapter,
+						   aprTokens[--u4Acquired]->u4Token);
 			return false;
 		}
+		if (u4Acquired < 16U)
+			aprTokens[u4Acquired++] = prToken;
 
 		/* Use MsduInfo to select TxRing */
 		prToken->prMsduInfo = prMsduInfo;
@@ -2808,8 +2816,9 @@ bool halWpdmaWriteAmsdu(struct GLUE_INFO *prGlueInfo,
 
 		if (!halWpdmaWriteData(prGlueInfo, prMsduInfo, prFillToken,
 				       prToken, u4Idx, u4Num)) {
-			halReturnMsduToken(prGlueInfo->prAdapter,
-					   prToken->u4Token);
+			while (u4Acquired > 0)
+				halReturnMsduToken(prGlueInfo->prAdapter,
+						   aprTokens[--u4Acquired]->u4Token);
 			return false;
 		}
 		prCur = prCur->next;

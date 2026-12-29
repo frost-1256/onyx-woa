@@ -372,7 +372,11 @@ struct mt66xx_chip_info mt66xx_chip_info_connac = {
 	.asicGetChipID = asicGetChipID,
 	.downloadBufferBin = NULL,
 	.is_support_hw_amsdu = FALSE,
+#if CFG_SUPPORT_MULTITHREAD
 	.ucMaxSwAmsduNum = 4,
+#else
+	.ucMaxSwAmsduNum = 1,
+#endif
 	.ucMaxSwapAntenna = 2,
 	.workAround = 0,
 

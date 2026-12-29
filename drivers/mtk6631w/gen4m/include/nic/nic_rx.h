@@ -1017,8 +1017,8 @@ struct RX_CTRL {
 	void *apvIndPacket[CFG_RX_MAX_PKT_NUM];
 	void *apvRetainedPacket[CFG_RX_MAX_PKT_NUM];
 
-	uint8_t ucNumIndPacket;
-	uint8_t ucNumRetainedPacket;
+	uint32_t ucNumIndPacket;
+	uint32_t ucNumRetainedPacket;
 	/*!< RX Counters */
 	uint64_t au8Statistics[RX_STATISTIC_COUNTER_NUM];
 

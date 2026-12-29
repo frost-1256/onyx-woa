@@ -793,6 +793,13 @@ uint32_t kalHardStartXmit(struct sk_buff *prSkb,
         return WLAN_STATUS_FAILURE;
     }
 
+    if (rTxPktInfo.u2Flag & BIT(ENUM_PKT_1X)) {
+        struct STA_RECORD *prStaRec = cnmGetStaRecByAddress(
+            prGlueInfo->prAdapter, ucBssIndex, rTxPktInfo.aucEthDestAddr);
+        if (prStaRec && prStaRec->fgTransmitKeyExist)
+            rTxPktInfo.u2Flag |= (uint16_t)BIT(ENUM_PKT_PROTECTED_1X);
+    }
+
     RtlZeroMemory(prSkb->cb, sizeof(prSkb->cb));
     GLUE_SET_PKT_BSS_IDX(prSkb, ucBssIndex);
     GLUE_SET_PKT_TID(prSkb, rTxPktInfo.ucPriorityParam);
@@ -952,9 +959,9 @@ uint32_t kalRxIndicateOnePkt(IN struct GLUE_INFO *prGlueInfo, IN void *pvPkt)
     return WLAN_STATUS_SUCCESS;
 }
 
-uint32_t kalRxIndicatePkts(IN struct GLUE_INFO *prGlueInfo, IN void *apvPkts[], IN uint8_t ucPktNum)
+uint32_t kalRxIndicatePkts(IN struct GLUE_INFO *prGlueInfo, IN void *apvPkts[], IN uint32_t ucPktNum)
 {
-    for (uint8_t i = 0; i < ucPktNum; i++) {
+    for (uint32_t i = 0; i < ucPktNum; i++) {
         if (apvPkts[i]) {
             void *pkt = apvPkts[i];
             apvPkts[i] = NULL;
@@ -1220,6 +1227,7 @@ uint32_t kalIoctlByBssIdx(IN struct GLUE_INFO *prGlueInfo,
     } else {
         ret = prGlueInfo->OidEntry.rStatus;
     }
+    prGlueInfo->OidEntry.pu4QryInfoLen = NULL;
 
     KeReleaseSemaphore(&prGlueInfo->ioctl_sem.sem, IO_NO_INCREMENT, 1, FALSE);
     return ret;
@@ -1234,8 +1242,10 @@ uint32_t kalIoctl(IN struct GLUE_INFO *prGlueInfo,
                   IN u_int8_t fgCmd,
                   OUT uint32_t *pu4QryInfoLen)
 {
+    uint8_t ucBssIdx = (prGlueInfo && prGlueInfo->prAdapter && prGlueInfo->prAdapter->prAisBssInfo[0])
+                           ? prGlueInfo->prAdapter->prAisBssInfo[0]->ucBssIndex : 0;
     return kalIoctlByBssIdx(prGlueInfo, pfnOidHandler, pvInfoBuf, u4InfoBufLen,
-                            fgRead, fgWaitResp, fgCmd, pu4QryInfoLen, 0);
+                            fgRead, fgWaitResp, fgCmd, pu4QryInfoLen, ucBssIdx);
 }
 
 /* -------------------------------------------------------------------------
@@ -1309,6 +1319,14 @@ static void kalProcessTxReqWin(struct GLUE_INFO *prGlueInfo, u_int8_t *pfgNeedHw
         }
         wlanTxPendingPackets(prGlueInfo->prAdapter, pfgNeedHwAccess);
     }
+
+    if (prGlueInfo->rHifInfo.u4TxDataQLen > 0) {
+        if (!*pfgNeedHwAccess) {
+            *pfgNeedHwAccess = TRUE;
+            wlanAcquirePowerControl(prGlueInfo->prAdapter);
+        }
+        HAL_KICK_TX_DATA(prGlueInfo->prAdapter);
+    }
 }
 
 void onyx_main_thread(PVOID ctx)
@@ -1358,6 +1376,42 @@ void onyx_main_thread(PVOID ctx)
             if (req->rStatus != WLAN_STATUS_PENDING) {
                 complete(&prGlueInfo->rPendComp);
             }
+        }
+
+        /* 2b. Apply deferred NDIS packet filter / multicast list at PASSIVE_LEVEL
+         * (use fgIsOid=FALSE so we never clobber OidEntry or signal rPendComp!) */
+        if (prGlueInfo->prWinAdapter && prGlueInfo->prAdapter &&
+            InterlockedExchange(&prGlueInfo->prWinAdapter->FilterDirty, 0) != 0) {
+            struct ONYX_ADAPTER *pAd = prGlueInfo->prWinAdapter;
+            struct ADAPTER *prAdapter = prGlueInfo->prAdapter;
+            struct CMD_RX_PACKET_FILTER rSetRxFilter;
+            struct CMD_MAC_MCAST_ADDR rCmdMc;
+            uint32_t u4Filter = 0;
+            KIRQL irql;
+            uint8_t bssIdx = prAdapter->prAisBssInfo[0]
+                                 ? prAdapter->prAisBssInfo[0]->ucBssIndex : 0;
+
+            RtlZeroMemory(&rSetRxFilter, sizeof(rSetRxFilter));
+            RtlZeroMemory(&rCmdMc, sizeof(rCmdMc));
+            KeAcquireSpinLock(&pAd->FilterLock, &irql);
+            u4Filter = (uint32_t)(pAd->PacketFilter & PARAM_PACKET_FILTER_SUPPORTED);
+            rCmdMc.ucBssIndex = bssIdx;
+            rCmdMc.u4NumOfGroupAddr = (pAd->McastCount <= MAX_NUM_GROUP_ADDR) ? pAd->McastCount : MAX_NUM_GROUP_ADDR;
+            if (rCmdMc.u4NumOfGroupAddr > 0)
+                RtlCopyMemory(rCmdMc.arAddress, pAd->McastList, (size_t)rCmdMc.u4NumOfGroupAddr * 6U);
+            KeReleaseSpinLock(&pAd->FilterLock, irql);
+
+            prAdapter->fgAllMulicastFilter =
+                (u4Filter & PARAM_PACKET_FILTER_ALL_MULTICAST) ? TRUE : FALSE;
+            prAdapter->u4OsPacketFilter &= PARAM_PACKET_FILTER_P2P_MASK;
+            prAdapter->u4OsPacketFilter |= u4Filter;
+            rSetRxFilter.u4RxPacketFilter = prAdapter->u4OsPacketFilter;
+
+            wlanSendSetQueryCmd(prAdapter, CMD_ID_SET_RX_FILTER, TRUE, FALSE, FALSE,
+                                NULL, NULL, sizeof(rSetRxFilter), (uint8_t *)&rSetRxFilter, NULL, 0);
+            wlanSendSetQueryCmd(prAdapter, CMD_ID_MAC_MCAST_ADDR, TRUE, FALSE, FALSE,
+                                NULL, NULL, sizeof(rCmdMc), (uint8_t *)&rCmdMc, NULL, 0);
+            set_bit(GLUE_FLAG_TXREQ_BIT, &prGlueInfo->ulFlag);
         }
 
         /* 3. TX Commands, Mailbox Messages & TX Data Frames */

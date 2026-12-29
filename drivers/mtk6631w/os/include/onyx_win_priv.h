@@ -71,6 +71,13 @@ struct ONYX_ADAPTER {
 
     /* EAPOL RX queue for onyxwifi.exe 4-way handshake */
     struct ONYX_EAPOL_RING EapolRx;
+
+    /* Cached NDIS RX packet filter & multicast list (applied at PASSIVE_LEVEL) */
+    KSPIN_LOCK     FilterLock;
+    ULONG          PacketFilter;
+    ULONG          McastCount;
+    UINT8          McastList[32 * 6];
+    volatile LONG  FilterDirty;
 };
 
 /* Global active adapter pointer for control device IOCTLs */

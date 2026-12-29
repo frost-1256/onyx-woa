@@ -699,7 +699,7 @@ u_int8_t rsnIsSuitableBSS(IN struct ADAPTER *prAdapter,
 	s = prConnSettings->rRsnInfo.u4GroupKeyCipherSuite;
 	k = prBssRsnInfo->u4GroupKeyCipherSuite;
 
-	if ((s & 0x000000FF) != GET_SELECTOR_TYPE(k)) {
+	if (s != 0 && (s & 0x000000FF) != GET_SELECTOR_TYPE(k)) {
 		DBGLOG(RSN, WARN, "Break by GroupKey s=0x%x k=0x%x\n",
 			s, SWAP32(k));
 		return FALSE;

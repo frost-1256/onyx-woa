@@ -281,7 +281,7 @@ void kalOsTimerInitialize(IN struct GLUE_INFO *prGlueInfo, IN void *prTimerHandl
 u_int8_t kalSetTimer(IN struct GLUE_INFO *prGlueInfo, IN OS_SYSTIME rInterval);
 u_int8_t kalCancelTimer(IN struct GLUE_INFO *prGlueInfo);
 uint32_t kalProcessRxPacket(IN struct GLUE_INFO *prGlueInfo, IN void *pvPacket, IN uint8_t *pucPacketStart, IN uint32_t u4PacketLen, IN u_int8_t fgIsRetain, IN enum ENUM_CSUM_RESULT aeCSUM[]);
-uint32_t kalRxIndicatePkts(IN struct GLUE_INFO *prGlueInfo, IN void *apvPkts[], IN uint8_t ucPktNum);
+uint32_t kalRxIndicatePkts(IN struct GLUE_INFO *prGlueInfo, IN void *apvPkts[], IN uint32_t ucPktNum);
 uint32_t kalRxIndicateOnePkt(IN struct GLUE_INFO *prGlueInfo, IN void *pvPkt);
 void kalIndicateStatusAndComplete(IN struct GLUE_INFO *prGlueInfo, IN uint32_t eStatus, IN void *pvBuf, IN uint32_t u4BufLen, IN uint8_t ucBssIndex);
 void kalUpdateReAssocReqInfo(IN struct GLUE_INFO *prGlueInfo, IN uint8_t *pucFrameBody, IN uint32_t u4FrameBodyLen, IN u_int8_t fgReassocRequest, IN uint8_t ucBssIndex);

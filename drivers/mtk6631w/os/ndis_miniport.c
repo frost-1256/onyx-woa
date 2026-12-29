@@ -402,14 +402,19 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
         uint32_t qlen = 0;
         rStatus = kalIoctl(g, wlanoidQueryCurrentAddr, mac, 6, TRUE, TRUE, TRUE, &qlen);
         if (rStatus == WLAN_STATUS_SUCCESS && kalIsValidMacAddr(mac)) {
-            kalUpdateMACAddress(g, mac);
-        } else {
-            kalRetrieveNetworkAddress(g, mac);
-            kalUpdateMACAddress(g, mac);
+            if (RtlCompareMemory(mac, pAd->MacAddr, 6) != 6) {
+                onyx_log_printf("STAGE 100: WARN FW MAC %02x:%02x:%02x:%02x:%02x:%02x != NDIS MAC %02x:%02x:%02x:%02x:%02x:%02x\n",
+                                mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
+                                pAd->MacAddr[0], pAd->MacAddr[1], pAd->MacAddr[2],
+                                pAd->MacAddr[3], pAd->MacAddr[4], pAd->MacAddr[5]);
+            }
         }
+        kalUpdateMACAddress(g, pAd->MacAddr);
         onyx_log_printf("STAGE 100: MAC=%02x:%02x:%02x:%02x:%02x:%02x\n",
                         pAd->MacAddr[0], pAd->MacAddr[1], pAd->MacAddr[2],
                         pAd->MacAddr[3], pAd->MacAddr[4], pAd->MacAddr[5]);
+        InterlockedExchange(&pAd->FilterDirty, 1);
+        wake_up_interruptible(&g->waitq);
     }
 
     g->u4ReadyFlag = 1;
@@ -447,6 +452,8 @@ static NDIS_STATUS OnyxInitializeEx(NDIS_HANDLE MiniportAdapterHandle,
     pAd->MiniportHandle = MiniportAdapterHandle;
     KeInitializeSpinLock(&pAd->ScanLock);
     KeInitializeSpinLock(&pAd->EapolRx.Lock);
+    KeInitializeSpinLock(&pAd->FilterLock);
+    pAd->PacketFilter = NDIS_PACKET_TYPE_DIRECTED | NDIS_PACKET_TYPE_BROADCAST | NDIS_PACKET_TYPE_ALL_MULTICAST;
     KeInitializeEvent(&pAd->ScanDoneEvent, NotificationEvent, FALSE);
     kalRetrieveNetworkAddress(NULL, pAd->MacAddr);
     g_pOnyxAdapter = pAd;
@@ -665,7 +672,31 @@ static NDIS_STATUS OnyxOidRequest(NDIS_HANDLE MiniportAdapterContext, PNDIS_OID_
     ULONG len = 0;
 
     if (Req->RequestType == NdisRequestSetInformation) {
-        Req->DATA.SET_INFORMATION.BytesRead = Req->DATA.SET_INFORMATION.InformationBufferLength;
+        NDIS_OID oid = Req->DATA.SET_INFORMATION.Oid;
+        PVOID ibuf = Req->DATA.SET_INFORMATION.InformationBuffer;
+        ULONG ilen = Req->DATA.SET_INFORMATION.InformationBufferLength;
+        Req->DATA.SET_INFORMATION.BytesRead = ilen;
+        if (oid == OID_GEN_CURRENT_PACKET_FILTER && ibuf && ilen >= sizeof(ULONG)) {
+            KIRQL irql;
+            KeAcquireSpinLock(&pAd->FilterLock, &irql);
+            pAd->PacketFilter = *(const ULONG *)ibuf;
+            KeReleaseSpinLock(&pAd->FilterLock, irql);
+            InterlockedExchange(&pAd->FilterDirty, 1);
+            if (pAd->Running && pAd->prGlueInfo)
+                wake_up_interruptible(&pAd->prGlueInfo->waitq);
+        } else if (oid == OID_802_3_MULTICAST_LIST) {
+            KIRQL irql;
+            ULONG cnt = (ibuf && (ilen % 6U) == 0) ? (ilen / 6U) : 0U;
+            if (cnt > 32U) cnt = 32U;
+            KeAcquireSpinLock(&pAd->FilterLock, &irql);
+            pAd->McastCount = cnt;
+            if (cnt > 0)
+                RtlCopyMemory(pAd->McastList, ibuf, cnt * 6U);
+            KeReleaseSpinLock(&pAd->FilterLock, irql);
+            InterlockedExchange(&pAd->FilterDirty, 1);
+            if (pAd->Running && pAd->prGlueInfo)
+                wake_up_interruptible(&pAd->prGlueInfo->waitq);
+        }
         return NDIS_STATUS_SUCCESS;
     }
     if (Req->RequestType != NdisRequestQueryInformation && Req->RequestType != NdisRequestQueryStatistics)
@@ -687,7 +718,7 @@ static NDIS_STATUS OnyxOidRequest(NDIS_HANDLE MiniportAdapterContext, PNDIS_OID_
     case OID_GEN_VENDOR_ID:             ulVal = 0x0014C3; src = &ulVal; len = 4; break;
     case OID_GEN_VENDOR_DESCRIPTION:    src = "MediaTek MT6631 Wi-Fi (Onyx)"; len = 29; break;
     case OID_GEN_VENDOR_DRIVER_VERSION: ulVal = 0x00010000; src = &ulVal; len = 4; break;
-    case OID_GEN_CURRENT_PACKET_FILTER: ulVal = NDIS_PACKET_TYPE_DIRECTED | NDIS_PACKET_TYPE_BROADCAST | NDIS_PACKET_TYPE_MULTICAST; src = &ulVal; len = 4; break;
+    case OID_GEN_CURRENT_PACKET_FILTER: ulVal = pAd->PacketFilter; src = &ulVal; len = 4; break;
     case OID_GEN_MAC_OPTIONS:           ulVal = NDIS_MAC_OPTION_COPY_LOOKAHEAD_DATA | NDIS_MAC_OPTION_NO_LOOPBACK; src = &ulVal; len = 4; break;
     case OID_GEN_MEDIA_CONNECT_STATUS:  ulVal = pAd->LinkUp ? NdisMediaStateConnected : NdisMediaStateDisconnected; src = &ulVal; len = 4; break;
     case OID_GEN_MAXIMUM_SEND_PACKETS:  ulVal = 32; src = &ulVal; len = 4; break;
@@ -790,6 +821,20 @@ static NTSTATUS onyx_ioctl_connect(struct ONYX_ADAPTER *pAd, const ONYX_CONNECT_
 
     g = pAd->prGlueInfo;
 
+    {
+        uint8_t bssIdx = (g->prAdapter && g->prAdapter->prAisBssInfo[0])
+                             ? g->prAdapter->prAisBssInfo[0]->ucBssIndex : 0;
+        /* Cleanly tear down any prior association so reconnect / SSID switch never hits stale state */
+        if (pAd->Associated || pAd->LinkUp ||
+            kalGetMediaStateIndicated(g, bssIdx) == MEDIA_STATE_CONNECTED) {
+            kalIoctlByBssIdx(g, wlanoidSetDisassociate, NULL, 0, FALSE, FALSE, TRUE, &qlen, bssIdx);
+            pAd->Associated = 0;
+            RtlZeroMemory(pAd->Bssid, 6);
+            onyx_ndis_indicate_link(pAd, FALSE);
+            kalMsleep(100);
+        }
+    }
+
     /* Clear old EAPOL frames */
     {
         KIRQL irql;
@@ -837,9 +882,11 @@ static NTSTATUS onyx_ioctl_connect(struct ONYX_ADAPTER *pAd, const ONYX_CONNECT_
         struct CONNECTION_SETTINGS *prConn = aisGetConnSettings(g->prAdapter, bssIdx);
         if (prConn) {
             if (req->UseWpa2) {
-                uint32_t grpSuite = (g->rWpaInfo[0].u4CipherGroup == IW_AUTH_CIPHER_TKIP)
-                                        ? WLAN_CIPHER_SUITE_TKIP
-                                        : WLAN_CIPHER_SUITE_CCMP;
+                uint32_t grpSuite = 0; /* 0 = wildcard when scan missed AP */
+                if (req->RsnIeLen >= 8 && req->RsnIe[0] == 0x30 &&
+                    req->RsnIe[4] == 0x00 && req->RsnIe[5] == 0x0F && req->RsnIe[6] == 0xAC) {
+                    grpSuite = 0x000FAC00U | (uint32_t)req->RsnIe[7];
+                }
                 prConn->rRsnInfo.ucElemId = ELEM_ID_RSN;
                 prConn->rRsnInfo.u2Version = 1;
                 prConn->rRsnInfo.u4GroupKeyCipherSuite = grpSuite;
@@ -957,6 +1004,14 @@ static NTSTATUS OnyxDeviceIoControl(PDEVICE_OBJECT DevObj, PIRP Irp)
             RtlCopyMemory(s->Bssid, pAd->Bssid, 6);
             s->SsidLen = pAd->SsidLen;
             RtlCopyMemory(s->Ssid, pAd->Ssid, sizeof(s->Ssid));
+            if (pAd->prGlueInfo && pAd->prGlueInfo->prAdapter &&
+                pAd->prGlueInfo->prAdapter->prAisBssInfo[0]) {
+                struct BSS_INFO *bi = pAd->prGlueInfo->prAdapter->prAisBssInfo[0];
+                s->RsnGroupCipher    = bi->u4RsnSelectedGroupCipher;
+                s->RsnPairwiseCipher = bi->u4RsnSelectedPairwiseCipher;
+                s->RsnAkmSuite       = bi->u4RsnSelectedAKMSuite;
+                s->RsnCapInfo        = bi->u2RsnSelectedCapInfo;
+            }
         }
         written = sizeof(ONYX_WIFI_STATUS);
         break;
@@ -987,6 +1042,8 @@ static NTSTATUS OnyxDeviceIoControl(PDEVICE_OBJECT DevObj, PIRP Irp)
         if (!pAd || !pAd->Running || !pAd->prGlueInfo) { st = STATUS_DEVICE_NOT_READY; break; }
         uint32_t qlen = 0;
         kalIoctl(pAd->prGlueInfo, wlanoidSetDisassociate, NULL, 0, FALSE, FALSE, TRUE, &qlen);
+        pAd->Associated = 0;
+        RtlZeroMemory(pAd->Bssid, 6);
         onyx_ndis_indicate_link(pAd, FALSE);
         break;
     }

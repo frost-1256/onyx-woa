@@ -1195,6 +1195,14 @@ void nicRxProcessPktWithoutReorder(IN struct ADAPTER
 	prRxCtrl->apvIndPacket[prRxCtrl->ucNumIndPacket] =
 		prSwRfb->pvPacket;
 	prRxCtrl->ucNumIndPacket++;
+	if (prRxCtrl->ucNumIndPacket >= 64U ||
+	    prRxCtrl->ucNumIndPacket >= CFG_RX_MAX_PKT_NUM) {
+		kalRxIndicatePkts(prAdapter->prGlueInfo,
+				  prRxCtrl->apvIndPacket,
+				  prRxCtrl->ucNumIndPacket);
+		prRxCtrl->ucNumIndPacket = 0;
+		prRxCtrl->ucNumRetainedPacket = 0;
+	}
 #endif
 
 #ifndef LINUX
@@ -1785,6 +1793,14 @@ void nicRxProcessMonitorPacket(IN struct ADAPTER *prAdapter,
 	prRxCtrl->apvIndPacket[prRxCtrl->ucNumIndPacket] =
 		prSwRfb->pvPacket;
 	prRxCtrl->ucNumIndPacket++;
+	if (prRxCtrl->ucNumIndPacket >= 64U ||
+	    prRxCtrl->ucNumIndPacket >= CFG_RX_MAX_PKT_NUM) {
+		kalRxIndicatePkts(prAdapter->prGlueInfo,
+				  prRxCtrl->apvIndPacket,
+				  prRxCtrl->ucNumIndPacket);
+		prRxCtrl->ucNumIndPacket = 0;
+		prRxCtrl->ucNumRetainedPacket = 0;
+	}
 #endif
 
 	prSwRfb->pvPacket = NULL;
@@ -4138,8 +4154,18 @@ void nicRxProcessRFBs(IN struct ADAPTER *prAdapter)
 	prRxCtrl = &prAdapter->rRxCtrl;
 	ASSERT(prRxCtrl);
 
+#if CFG_SUPPORT_MULTITHREAD
 	prRxCtrl->ucNumIndPacket = 0;
 	prRxCtrl->ucNumRetainedPacket = 0;
+#else
+	if (prRxCtrl->ucNumIndPacket > 0) {
+		kalRxIndicatePkts(prAdapter->prGlueInfo,
+				  prRxCtrl->apvIndPacket,
+				  prRxCtrl->ucNumIndPacket);
+		prRxCtrl->ucNumIndPacket = 0;
+		prRxCtrl->ucNumRetainedPacket = 0;
+	}
+#endif
 	u4RxLoopCount = prAdapter->rWifiVar.u4TxRxLoopCount;
 	u4Tick = kalGetTimeTick();
 

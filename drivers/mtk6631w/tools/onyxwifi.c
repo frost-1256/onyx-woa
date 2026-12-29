@@ -344,12 +344,39 @@ static int wait_eapol(HANDLE h, ONYX_EAPOL_FRAME *ef, int timeout_ms)
     return -1;
 }
 
+static void fill_random_bytes(uint8_t *buf, size_t len)
+{
+    typedef BOOLEAN (WINAPI *PFN_RtlGenRandom)(PVOID, ULONG);
+    HMODULE hAdv = LoadLibraryA("advapi32.dll");
+    if (hAdv) {
+        PFN_RtlGenRandom fn = (PFN_RtlGenRandom)GetProcAddress(hAdv, "SystemFunction036");
+        if (fn && fn(buf, (ULONG)len)) {
+            FreeLibrary(hAdv);
+            return;
+        }
+        FreeLibrary(hAdv);
+    }
+    LARGE_INTEGER qpc;
+    QueryPerformanceCounter(&qpc);
+    uint64_t seed = (uint64_t)qpc.QuadPart ^ ((uint64_t)GetTickCount() << 32) ^ (uint64_t)GetCurrentProcessId();
+    for (size_t i = 0; i < len; i++) {
+        seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+        buf[i] = (uint8_t)(seed >> 56);
+    }
+}
+
 static int do_connect(HANDLE h, const char *ssid, const char *psk)
 {
     ONYX_WIFI_STATUS st;
     ONYX_SCAN_LIST list;
     ONYX_CONNECT_REQ req;
     DWORD br = 0;
+    size_t ssid_len = ssid ? strlen(ssid) : 0;
+
+    if (ssid_len == 0 || ssid_len > ONYX_MAX_SSID_LEN) {
+        fprintf(stderr, "Invalid SSID length (%zu, must be 1..%d)\n", ssid_len, ONYX_MAX_SSID_LEN);
+        return 1;
+    }
 
     if (!DeviceIoControl(h, IOCTL_ONYX_WIFI_STATUS, NULL, 0, &st, sizeof(st), &br, NULL) || !st.DriverReady) {
         fprintf(stderr, "Driver not ready (stage=%d)\n", st.InitStage);
@@ -362,7 +389,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
 
     const ONYX_SCAN_BSS *best = NULL;
     for (unsigned i = 0; i < list.Count; i++) {
-        if (list.Bss[i].SsidLen == strlen(ssid) &&
+        if (list.Bss[i].SsidLen == ssid_len &&
             memcmp(list.Bss[i].Ssid, ssid, list.Bss[i].SsidLen) == 0) {
             if (!best || list.Bss[i].Rssi > best->Rssi)
                 best = &list.Bss[i];
@@ -370,7 +397,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
     }
 
     memset(&req, 0, sizeof(req));
-    req.SsidLen = (unsigned)strlen(ssid);
+    req.SsidLen = (unsigned)ssid_len;
     memcpy(req.Ssid, ssid, req.SsidLen);
     req.UseWpa2 = (psk && psk[0]) ? 1 : 0;
     if (best) {
@@ -382,26 +409,25 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
                best->Channel, best->Rssi);
     }
 
-    /* Standard WPA2-PSK CCMP RSN IE (22 bytes); mirror AP group cipher if TKIP */
+    /* Standard WPA2-PSK CCMP RSN IE (22 bytes); mirror AP group cipher if scanned */
     uint8_t rsn_ie[22] = {
         0x30, 0x14, 0x01, 0x00,
-        0x00, 0x0F, 0xAC, 0x04, /* Group cipher: CCMP (may switch to TKIP below) */
+        0x00, 0x0F, 0xAC, 0x04, /* Group cipher: CCMP (updated from AP / AssocReq below) */
         0x01, 0x00, 0x00, 0x0F, 0xAC, 0x04, /* Pairwise: CCMP */
         0x01, 0x00, 0x00, 0x0F, 0xAC, 0x02, /* AKM: PSK */
         0x00, 0x00 /* RSN caps */
     };
-    if (req.UseWpa2) {
-        if (best && best->RsnIeLen >= 8 && best->RsnIe[0] == 0x30 &&
-            best->RsnIe[4] == 0x00 && best->RsnIe[5] == 0x0F && best->RsnIe[6] == 0xAC) {
-            rsn_ie[7] = best->RsnIe[7];
-            printf("AP RSN group cipher suite=00:0F:AC:%02X\n", rsn_ie[7]);
-        }
+    if (req.UseWpa2 && best && best->RsnIeLen >= 8 && best->RsnIe[0] == 0x30 &&
+        best->RsnIe[4] == 0x00 && best->RsnIe[5] == 0x0F && best->RsnIe[6] == 0xAC) {
+        rsn_ie[7] = best->RsnIe[7];
+        printf("AP RSN group cipher suite=00:0F:AC:%02X\n", rsn_ie[7]);
         req.RsnIeLen = sizeof(rsn_ie);
         memcpy(req.RsnIe, rsn_ie, sizeof(rsn_ie));
     }
 
     if (!DeviceIoControl(h, IOCTL_ONYX_WIFI_CONNECT, &req, sizeof(req), NULL, 0, &br, NULL)) {
         fprintf(stderr, "CONNECT IOCTL failed (%lu)\n", GetLastError());
+        do_log(h);
         return 1;
     }
 
@@ -424,12 +450,22 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
         return 0;
     }
 
+    /* Match M2 RSN IE byte-for-byte with what gen4m rsnGenerateRSNIE() sent in AssocReq */
+    if (st.RsnGroupCipher && st.RsnPairwiseCipher && st.RsnAkmSuite) {
+        memcpy(rsn_ie + 4,  &st.RsnGroupCipher, 4);
+        memcpy(rsn_ie + 10, &st.RsnPairwiseCipher, 4);
+        memcpy(rsn_ie + 16, &st.RsnAkmSuite, 4);
+        rsn_ie[20] = (uint8_t)(st.RsnCapInfo & 0xFF);
+        rsn_ie[21] = (uint8_t)((st.RsnCapInfo >> 8) & 0xFF);
+        printf("AssocReq RSN: grp=00:0F:AC:%02X pw=00:0F:AC:%02X akm=00:0F:AC:%02X cap=0x%04X\n",
+               rsn_ie[7], rsn_ie[13], rsn_ie[19], (unsigned)(st.RsnCapInfo & 0xFFFF));
+    }
+
     /* WPA2-PSK 4-Way Handshake */
     printf("Deriving PMK (PBKDF2-SHA1)...\n");
-    uint8_t pmk[32], snonce[32], ptk[48];
-    pbkdf2_sha1(psk, (const uint8_t *)ssid, strlen(ssid), pmk);
-    srand((unsigned)GetTickCount());
-    for (int i = 0; i < 32; i++) snonce[i] = (uint8_t)(rand() & 0xFF);
+    uint8_t pmk[32], snonce[32], anonce[32], ptk[48];
+    pbkdf2_sha1(psk, (const uint8_t *)ssid, ssid_len, pmk);
+    fill_random_bytes(snonce, sizeof(snonce));
 
     ONYX_EAPOL_FRAME m1, m2, m3, m4;
     printf("Waiting for EAPOL M1...\n");
@@ -449,7 +485,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
         do_log(h);
         return 1;
     }
-    const uint8_t *anonce = m1.Data + 17;
+    memcpy(anonce, m1.Data + 17, 32);
     const uint8_t *replay1 = m1.Data + 9;
     prf384(pmk, st.Bssid, st.MacAddr, anonce, snonce, ptk);
     /* KCK = ptk[0..15], KEK = ptk[16..31], TK = ptk[32..47] */
@@ -484,16 +520,44 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
 
     printf("Waiting for EAPOL M3...\n");
     int got_m3 = 0;
+    uint32_t m3_eapol_len = 0;
     for (int tries = 0; tries < 8; tries++) {
         if (wait_eapol(h, &m3, 8000) != 0) break;
         if (m3.Length < 99 || m3.Data[1] != 0x03) continue;
         uint16_t kinfo = (uint16_t)(((uint16_t)m3.Data[5] << 8) | m3.Data[6]);
         printf("RX EAPOL len=%u ver=%u kinfo=0x%04X\n", m3.Length, m3.Data[0], kinfo);
         if ((kinfo & 0x01C8) == 0x01C8) { /* Pairwise | Ack | Install | MIC */
+            uint32_t elen = 4U + (uint32_t)(((uint16_t)m3.Data[2] << 8) | m3.Data[3]);
+            if (elen < 99U || elen > m3.Length || elen > ONYX_MAX_EAPOL_LEN) {
+                fprintf(stderr, "WARN: invalid M3 length (elen=%u rx=%u)\n", elen, m3.Length);
+                continue;
+            }
+            if ((kinfo & 0x0007) != 2 || !(kinfo & 0x1000)) {
+                fprintf(stderr, "WARN: unsupported M3 KeyInfo=0x%04X\n", kinfo);
+                continue;
+            }
+            if (memcmp(m3.Data + 17, anonce, 32) != 0) {
+                fprintf(stderr, "WARN: M3 ANonce mismatch, ignoring\n");
+                continue;
+            }
+            uint8_t m3_copy[ONYX_MAX_EAPOL_LEN], calc_mic[20];
+            memcpy(m3_copy, m3.Data, elen);
+            memset(m3_copy + 81, 0, 16);
+            hmac_sha1(ptk, 16, m3_copy, elen, calc_mic);
+            if (memcmp(calc_mic, m3.Data + 81, 16) != 0) {
+                fprintf(stderr, "ERROR: M3 MIC verification failed (wrong password?)\n");
+                do_log(h);
+                return 1;
+            }
+            m3_eapol_len = elen;
             got_m3 = 1;
             break;
         }
-        if ((kinfo & 0x01C8) == 0x0088) { /* Retransmitted M1: update replay counter & resend M2 */
+        if ((kinfo & 0x01C8) == 0x0088) { /* Retransmitted M1: refresh ANonce/PTK if changed & resend M2 */
+            if (memcmp(m3.Data + 17, anonce, 32) != 0) {
+                memcpy(anonce, m3.Data + 17, 32);
+                prf384(pmk, st.Bssid, st.MacAddr, anonce, snonce, ptk);
+            }
             memcpy(m2.Data + 9, m3.Data + 9, 8);
             memset(m2.Data + 81, 0, 16);
             hmac_sha1(ptk, 16, m2.Data, m2.Length, mic);
@@ -508,7 +572,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
         return 1;
     }
 
-    /* Send EAPOL M4 */
+    /* Send EAPOL M4 (must transmit plaintext before installing PTK!) */
     memset(&m4, 0, sizeof(m4));
     memcpy(m4.DestAddr, st.Bssid, 6);
     memcpy(m4.SrcAddr, st.MacAddr, 6);
@@ -522,8 +586,12 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
     memcpy(m4.Data + 81, mic, 16);
 
     printf("Sending EAPOL M4...\n");
-    DeviceIoControl(h, IOCTL_ONYX_WIFI_EAPOL_TX, &m4, sizeof(m4), NULL, 0, &br, NULL);
-    Sleep(50);
+    if (!DeviceIoControl(h, IOCTL_ONYX_WIFI_EAPOL_TX, &m4, sizeof(m4), NULL, 0, &br, NULL)) {
+        fprintf(stderr, "EAPOL M4 TX failed (%lu)\n", GetLastError());
+        do_log(h);
+        return 1;
+    }
+    Sleep(100);
 
     /* Install PTK (CCMP-128) */
     ONYX_ADD_KEY_REQ kreq;
@@ -541,7 +609,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
     /* Unwrap M3 Key Data to extract & install GTK */
     uint16_t kdlen = (uint16_t)(((uint16_t)m3.Data[97] << 8) | m3.Data[98]);
     int gtk_installed = 0;
-    if (kdlen >= 24 && (kdlen % 8) == 0 && (99 + kdlen) <= (int)m3.Length) {
+    if (kdlen >= 24 && (kdlen % 8) == 0 && (99U + kdlen) <= m3_eapol_len) {
         uint8_t plain[512];
         if (kdlen - 8 <= sizeof(plain) &&
             aes_key_unwrap(ptk + 16, m3.Data + 99, (kdlen / 8) - 1, plain) == 0) {
@@ -566,7 +634,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
                             printf("Installed GTK (idx=%u, len=%u)!\n", gtk_id, gtk_len);
                             gtk_installed = 1;
                         } else {
-                            fprintf(stderr, "WARN: ADD_KEY GTK failed!\n");
+                            fprintf(stderr, "ERROR: ADD_KEY GTK failed!\n");
                         }
                     }
                     break;
@@ -575,13 +643,15 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
                 off += 2 + el;
             }
         } else {
-            fprintf(stderr, "WARN: M3 AES Key Unwrap failed (kdlen=%u)!\n", kdlen);
+            fprintf(stderr, "ERROR: M3 AES Key Unwrap failed (kdlen=%u)!\n", kdlen);
         }
     } else {
-        fprintf(stderr, "WARN: Unexpected M3 KeyData length=%u (m3len=%u)!\n", kdlen, m3.Length);
+        fprintf(stderr, "ERROR: Unexpected M3 KeyData length=%u (elen=%u)!\n", kdlen, m3_eapol_len);
     }
     if (!gtk_installed) {
-        fprintf(stderr, "WARN: GTK not installed (broadcast/DHCP may fail)!\n");
+        fprintf(stderr, "ERROR: GTK not installed; aborting link up!\n");
+        do_log(h);
+        return 1;
     }
 
     /* Bring NDIS link UP so Windows DHCP gets an IP! */

@@ -1979,17 +1979,29 @@ uint32_t wlanSendCommand(IN struct ADAPTER *prAdapter,
 		/* <1.1> Assign Traffic Class(TC) */
 		ucTC = nicTxGetCmdResourceType(prCmdInfo);
 
-		/* <1.2> Check if pending packet or resource was exhausted */
-		rStatus = nicTxAcquireResource(prAdapter, ucTC,
-			       nicTxGetCmdPageCount(prAdapter, prCmdInfo),
-			       TRUE);
-		if (rStatus == WLAN_STATUS_RESOURCES) {
-			DBGLOG(INIT, INFO, "NO Resource:%d\n", ucTC);
+		if (!halTxIsCmdBufEnough(prAdapter)) {
+			rStatus = WLAN_STATUS_RESOURCES;
 			break;
 		}
-		GLUE_INC_REF_CNT(prAdapter->rHifStats.u4CmdInCount);
-		/* <1.3> Forward CMD_INFO_T to NIC Layer */
-		rStatus = nicTxCmd(prAdapter, prCmdInfo, ucTC);
+
+		/* <1.2> Check if pending packet or resource was exhausted */
+		{
+			uint32_t u4PageCnt = nicTxGetCmdPageCount(prAdapter, prCmdInfo);
+			rStatus = nicTxAcquireResource(prAdapter, ucTC, u4PageCnt, TRUE);
+			if (rStatus == WLAN_STATUS_RESOURCES) {
+				DBGLOG(INIT, INFO, "NO Resource:%d\n", ucTC);
+				break;
+			}
+			GLUE_INC_REF_CNT(prAdapter->rHifStats.u4CmdInCount);
+			/* <1.3> Forward CMD_INFO_T to NIC Layer */
+			rStatus = nicTxCmd(prAdapter, prCmdInfo, ucTC);
+			if (rStatus == WLAN_STATUS_RESOURCES) {
+				nicTxReleaseResource_PSE(prAdapter, ucTC, u4PageCnt, TRUE);
+				nicTxReleaseResource_PLE(prAdapter, ucTC,
+							 NIX_TX_PLE_PAGE_CNT_PER_FRAME, TRUE);
+				break;
+			}
+		}
 
 		/* <1.4> Set Pending in response to Query Command/Need Response
 		 */
@@ -3774,6 +3786,16 @@ uint32_t wlanProcessQueuedSwRfb(IN struct ADAPTER
 #endif
 		prSwRfb = prNextSwRfb;
 	} while (prSwRfb);
+
+#if !CFG_SUPPORT_MULTITHREAD
+	if (prRxCtrl->ucNumIndPacket > 0) {
+		kalRxIndicatePkts(prAdapter->prGlueInfo,
+				  prRxCtrl->apvIndPacket,
+				  prRxCtrl->ucNumIndPacket);
+		prRxCtrl->ucNumIndPacket = 0;
+		prRxCtrl->ucNumRetainedPacket = 0;
+	}
+#endif
 
 	return WLAN_STATUS_SUCCESS;
 }

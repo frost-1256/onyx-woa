@@ -52,6 +52,10 @@ typedef struct _ONYX_WIFI_STATUS {
     unsigned char  Bssid[6];
     unsigned int   SsidLen;
     unsigned char  Ssid[ONYX_MAX_SSID_LEN + 4];
+    unsigned int   RsnGroupCipher;
+    unsigned int   RsnPairwiseCipher;
+    unsigned int   RsnAkmSuite;
+    unsigned int   RsnCapInfo;
 } ONYX_WIFI_STATUS;
 
 typedef struct _ONYX_SCAN_BSS {

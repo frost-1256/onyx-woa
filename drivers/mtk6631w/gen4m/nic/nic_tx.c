@@ -1191,11 +1191,25 @@ uint32_t nicTxMsduInfoList(IN struct ADAPTER *prAdapter,
 		prMsduInfo = prNextMsduInfo;
 	}
 
-	if (prDataPort0->u4NumElem > 0)
+	if (prDataPort0->u4NumElem > 0) {
 		nicTxMsduQueue(prAdapter, 0, prDataPort0);
+		if (QUEUE_IS_NOT_EMPTY(prDataPort0)) {
+			struct MSDU_INFO *prLeft =
+				(struct MSDU_INFO *)QUEUE_GET_HEAD(prDataPort0);
+			nicTxReleaseMsduResource(prAdapter, prLeft);
+			wlanProcessQueuedMsduInfo(prAdapter, prLeft);
+		}
+	}
 
-	if (prDataPort1->u4NumElem > 0)
+	if (prDataPort1->u4NumElem > 0) {
 		nicTxMsduQueue(prAdapter, 1, prDataPort1);
+		if (QUEUE_IS_NOT_EMPTY(prDataPort1)) {
+			struct MSDU_INFO *prLeft =
+				(struct MSDU_INFO *)QUEUE_GET_HEAD(prDataPort1);
+			nicTxReleaseMsduResource(prAdapter, prLeft);
+			wlanProcessQueuedMsduInfo(prAdapter, prLeft);
+		}
+	}
 
 	return WLAN_STATUS_SUCCESS;
 }
