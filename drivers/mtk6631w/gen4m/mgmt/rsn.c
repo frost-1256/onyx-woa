@@ -1211,8 +1211,8 @@ u_int8_t rsnPerformPolicySelection(
 		u4AkmSuite = RSN_AKM_SUITE_FT_802_1X;
 	else
 #if CFG_SUPPORT_802_11W
-	if (i != 0)
-		for (i = (prBssRsnInfo->u4AuthKeyMgtSuiteCount - 1); i >= 0;
+	if (prBssRsnInfo->u4AuthKeyMgtSuiteCount > 0)
+		for (i = (int32_t)(prBssRsnInfo->u4AuthKeyMgtSuiteCount - 1); i >= 0;
 		     i--) {
 #else
 		for (i = 0; i < prBssRsnInfo->u4AuthKeyMgtSuiteCount; i++) {
@@ -1227,16 +1227,15 @@ u_int8_t rsnPerformPolicySelection(
 		}
 
 	if (u4AkmSuite == 0) {
-		DBGLOG(RSN, TRACE, "Cannot support any AKM suites\n");
+		DBGLOG(RSN, WARN, "Cannot support any AKM suites (cnt=%u akm0=0x%08x)\n",
+		       prBssRsnInfo->u4AuthKeyMgtSuiteCount,
+		       prBssRsnInfo->u4AuthKeyMgtSuiteCount ? SWAP32(prBssRsnInfo->au4AuthKeyMgtSuite[0]) : 0);
 		return FALSE;
 	}
 
-	DBGLOG(RSN, TRACE,
-	       "Selected pairwise/group cipher: 0x%x/0x%x\n",
-	       SWAP32(u4PairwiseCipher), SWAP32(u4GroupCipher));
-
-	DBGLOG(RSN, TRACE,
-	       "Selected AKM suite: 0x%x\n", SWAP32(u4AkmSuite));
+	DBGLOG(RSN, INFO,
+	       "Selected pairwise/group cipher: 0x%x/0x%x, AKM: 0x%x\n",
+	       SWAP32(u4PairwiseCipher), SWAP32(u4GroupCipher), SWAP32(u4AkmSuite));
 
 #if (CFG_TC10_FEATURE == 1)
 	/* Ignore MPF check when roaming */

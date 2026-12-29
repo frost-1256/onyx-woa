@@ -1911,8 +1911,9 @@ wlanoidSetAuthMode(IN struct ADAPTER *prAdapter,
 		   OUT uint32_t *pu4SetInfoLen)
 {
 	struct GLUE_INFO *prGlueInfo;
-	/* UINT_32       i, u4AkmSuite; */
-	/* P_DOT11_RSNA_CONFIG_AUTHENTICATION_SUITES_ENTRY prEntry; */
+	uint32_t i, u4AkmSuite;
+	struct DOT11_RSNA_CONFIG_AUTHENTICATION_SUITES_ENTRY *prEntry;
+	struct IEEE_802_11_MIB *prMib;
 	struct CONNECTION_SETTINGS *prConnSettings;
 	uint8_t ucBssIndex = 0;
 
@@ -2031,7 +2032,6 @@ wlanoidSetAuthMode(IN struct ADAPTER *prAdapter,
 	}
 #endif
 
-#if 0
 	if (prConnSettings->eAuthMode >=
 	    AUTH_MODE_WPA) {
 		switch (prConnSettings->eAuthMode) {
@@ -2055,6 +2055,24 @@ wlanoidSetAuthMode(IN struct ADAPTER *prAdapter,
 			u4AkmSuite = RSN_AKM_SUITE_PSK;
 			break;
 
+		case AUTH_MODE_WPA2_FT:
+			u4AkmSuite = RSN_AKM_SUITE_FT_802_1X;
+			break;
+
+		case AUTH_MODE_WPA2_FT_PSK:
+			u4AkmSuite = RSN_AKM_SUITE_FT_PSK;
+			break;
+
+#if CFG_SUPPORT_802_11W
+		case AUTH_MODE_WPA3_SAE:
+			u4AkmSuite = RSN_AKM_SUITE_SAE;
+			break;
+
+		case AUTH_MODE_WPA3_OWE:
+			u4AkmSuite = RSN_AKM_SUITE_OWE;
+			break;
+#endif
+
 		default:
 			u4AkmSuite = 0;
 		}
@@ -2062,44 +2080,40 @@ wlanoidSetAuthMode(IN struct ADAPTER *prAdapter,
 		u4AkmSuite = 0;
 	}
 
-	/* Enable the specific AKM suite only. */
-	for (i = 0; i < MAX_NUM_SUPPORTED_AKM_SUITES; i++) {
-		prEntry = &prAdapter->rMib
-				.dot11RSNAConfigAuthenticationSuitesTable[i];
+	/* Enable the specific AKM suite in this BSS MIB. */
+	prMib = aisGetMib(prAdapter, ucBssIndex);
+	if (prMib) {
+		for (i = 0; i < MAX_NUM_SUPPORTED_AKM_SUITES; i++) {
+			prEntry = &prMib->dot11RSNAConfigAuthenticationSuitesTable[i];
 
-		if (prEntry->dot11RSNAConfigAuthenticationSuite ==
-		    u4AkmSuite)
-			prEntry->dot11RSNAConfigAuthenticationSuiteEnabled =
-									TRUE;
-		else
-			prEntry->dot11RSNAConfigAuthenticationSuiteEnabled =
-									FALSE;
+			if (u4AkmSuite != 0 &&
+			    prEntry->dot11RSNAConfigAuthenticationSuite == u4AkmSuite)
+				prEntry->dot11RSNAConfigAuthenticationSuiteEnabled = TRUE;
+			else
+				prEntry->dot11RSNAConfigAuthenticationSuiteEnabled = FALSE;
 #if CFG_SUPPORT_802_11W
-		if (kalGetMfpSetting(prAdapter->prGlueInfo) !=
-		    RSN_AUTH_MFP_DISABLED) {
-			if ((u4AkmSuite == RSN_AKM_SUITE_PSK) &&
-			    prEntry->dot11RSNAConfigAuthenticationSuite ==
-			    RSN_AKM_SUITE_PSK_SHA256) {
-				DBGLOG(RSN, TRACE,
-				       "Enable RSN_AKM_SUITE_PSK_SHA256 AKM support\n");
-				prEntry->
-				dot11RSNAConfigAuthenticationSuiteEnabled =
-									TRUE;
-
+			if (kalGetMfpSetting(prAdapter->prGlueInfo, ucBssIndex) !=
+			    RSN_AUTH_MFP_DISABLED) {
+				if ((u4AkmSuite == RSN_AKM_SUITE_PSK) &&
+				    prEntry->dot11RSNAConfigAuthenticationSuite ==
+				    RSN_AKM_SUITE_PSK_SHA256) {
+					DBGLOG(RSN, TRACE,
+					       "Enable RSN_AKM_SUITE_PSK_SHA256 AKM support\n");
+					prEntry->dot11RSNAConfigAuthenticationSuiteEnabled = TRUE;
+				}
+				if ((u4AkmSuite == RSN_AKM_SUITE_802_1X) &&
+				    prEntry->dot11RSNAConfigAuthenticationSuite ==
+				    RSN_AKM_SUITE_802_1X_SHA256) {
+					DBGLOG(RSN, TRACE,
+					       "Enable RSN_AKM_SUITE_802_1X_SHA256 AKM support\n");
+					prEntry->dot11RSNAConfigAuthenticationSuiteEnabled = TRUE;
+				}
 			}
-			if ((u4AkmSuite == RSN_AKM_SUITE_802_1X) &&
-			    prEntry->dot11RSNAConfigAuthenticationSuite ==
-			    RSN_AKM_SUITE_802_1X_SHA256) {
-				DBGLOG(RSN, TRACE,
-				       "Enable RSN_AKM_SUITE_802_1X_SHA256 AKM support\n");
-				prEntry->
-				dot11RSNAConfigAuthenticationSuiteEnabled =
-									TRUE;
-			}
+#endif
 		}
-#endif
 	}
-#endif
+	DBGLOG(RSN, INFO, "SetAuthMode=%d bss=%u AKM=0x%08x\n",
+	       prConnSettings->eAuthMode, ucBssIndex, SWAP32(u4AkmSuite));
 
 	return WLAN_STATUS_SUCCESS;
 

@@ -446,6 +446,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
     }
     if (!got_m1) {
         fprintf(stderr, "Timed out waiting for EAPOL M1!\n");
+        do_log(h);
         return 1;
     }
     const uint8_t *anonce = m1.Data + 17;
@@ -463,7 +464,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
     m2.Data[2] = (uint8_t)(body2 >> 8); m2.Data[3] = (uint8_t)body2;
     m2.Data[4] = 0x02; /* RSN Key Descriptor */
     m2.Data[5] = 0x01; m2.Data[6] = 0x0A; /* KeyInfo: v2 (AES/HMAC-SHA1) | Pairwise | MIC */
-    m2.Data[7] = 0x00; m2.Data[8] = 0x10; /* KeyLen = 16 */
+    m2.Data[7] = 0x00; m2.Data[8] = 0x00; /* KeyLen = 0 per IEEE 802.11i M2 */
     memcpy(m2.Data + 9, replay1, 8);
     memcpy(m2.Data + 17, snonce, 32);
     m2.Data[97] = 0x00; m2.Data[98] = (uint8_t)sizeof(rsn_ie);
@@ -477,6 +478,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
     printf("Sending EAPOL M2...\n");
     if (!DeviceIoControl(h, IOCTL_ONYX_WIFI_EAPOL_TX, &m2, sizeof(m2), NULL, 0, &br, NULL)) {
         fprintf(stderr, "EAPOL M2 TX failed\n");
+        do_log(h);
         return 1;
     }
 
@@ -491,9 +493,18 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
             got_m3 = 1;
             break;
         }
+        if ((kinfo & 0x01C8) == 0x0088) { /* Retransmitted M1: update replay counter & resend M2 */
+            memcpy(m2.Data + 9, m3.Data + 9, 8);
+            memset(m2.Data + 81, 0, 16);
+            hmac_sha1(ptk, 16, m2.Data, m2.Length, mic);
+            memcpy(m2.Data + 81, mic, 16);
+            printf("Retransmitted M1 -> resending M2...\n");
+            DeviceIoControl(h, IOCTL_ONYX_WIFI_EAPOL_TX, &m2, sizeof(m2), NULL, 0, &br, NULL);
+        }
     }
     if (!got_m3) {
         fprintf(stderr, "Timed out waiting for EAPOL M3!\n");
+        do_log(h);
         return 1;
     }
 
@@ -522,12 +533,14 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
     memcpy(kreq.KeyData, ptk + 32, 16);
     if (!DeviceIoControl(h, IOCTL_ONYX_WIFI_ADD_KEY, &kreq, sizeof(kreq), NULL, 0, &br, NULL)) {
         fprintf(stderr, "ADD_KEY PTK failed!\n");
+        do_log(h);
         return 1;
     }
     printf("Installed PTK (CCMP-128)!\n");
 
     /* Unwrap M3 Key Data to extract & install GTK */
     uint16_t kdlen = (uint16_t)(((uint16_t)m3.Data[97] << 8) | m3.Data[98]);
+    int gtk_installed = 0;
     if (kdlen >= 24 && (kdlen % 8) == 0 && (99 + kdlen) <= (int)m3.Length) {
         uint8_t plain[512];
         if (kdlen - 8 <= sizeof(plain) &&
@@ -549,15 +562,26 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
                         memcpy(kreq.Bssid, st.Bssid, 6);
                         memcpy(kreq.KeyData, plain + off + 8, gtk_len);
                         memcpy(kreq.Rsc, m3.Data + 65, 8);
-                        DeviceIoControl(h, IOCTL_ONYX_WIFI_ADD_KEY, &kreq, sizeof(kreq), NULL, 0, &br, NULL);
-                        printf("Installed GTK (idx=%u, len=%u)!\n", gtk_id, gtk_len);
+                        if (DeviceIoControl(h, IOCTL_ONYX_WIFI_ADD_KEY, &kreq, sizeof(kreq), NULL, 0, &br, NULL)) {
+                            printf("Installed GTK (idx=%u, len=%u)!\n", gtk_id, gtk_len);
+                            gtk_installed = 1;
+                        } else {
+                            fprintf(stderr, "WARN: ADD_KEY GTK failed!\n");
+                        }
                     }
                     break;
                 }
                 if (id == 0xDD && el == 0) break;
                 off += 2 + el;
             }
+        } else {
+            fprintf(stderr, "WARN: M3 AES Key Unwrap failed (kdlen=%u)!\n", kdlen);
         }
+    } else {
+        fprintf(stderr, "WARN: Unexpected M3 KeyData length=%u (m3len=%u)!\n", kdlen, m3.Length);
+    }
+    if (!gtk_installed) {
+        fprintf(stderr, "WARN: GTK not installed (broadcast/DHCP may fail)!\n");
     }
 
     /* Bring NDIS link UP so Windows DHCP gets an IP! */
