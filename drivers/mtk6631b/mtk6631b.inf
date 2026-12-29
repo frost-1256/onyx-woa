@@ -24,7 +24,7 @@ mtk6631b.sys = 1,,
 %MfgName% = OnyxBtMfg, NTARM64.10.0...16299
 
 [OnyxBtMfg.NTARM64.10.0...16299]
-%DeviceDesc% = MTK6631B_Device, ACPI\MTK6631B
+%DeviceDesc% = MTK6631B_Device, ACPI\MTK6632
 
 [MTK6631B_Device.NT]
 CopyFiles = MTK6631B.CopyFiles

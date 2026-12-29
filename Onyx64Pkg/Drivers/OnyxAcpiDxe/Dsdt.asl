@@ -145,7 +145,7 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "ONYX64", "MT8168  ", 0x00000001)
         /* MT6631 Connsys Bluetooth (BTIF PIO 0x1100C000 4 KiB, EL2 STP handoff 0x11253000 4 KiB, SPI 56 -> GSIV 88) */
         Device (BTH0)
         {
-            Name (_HID, "MTK6631B")
+            Name (_HID, "MTK6632")
             Name (_UID, 0)
             Name (_CCA, 0)
 

@@ -210,6 +210,8 @@ EOF
   deploy_file "$TMP_WBAT" "/g.bat"
   printf '@onyxwifi prevlog\r\n' > "$TMP_WBAT"
   deploy_file "$TMP_WBAT" "/p.bat"
+  printf '@shutdown /r /t 0\r\n' > "$TMP_WBAT"
+  deploy_file "$TMP_WBAT" "/r.bat"
   rm -f "$TMP_WBAT"
   "$FB" oem run:"fatls mmc 1:1 /woa/wifi"
 fi
