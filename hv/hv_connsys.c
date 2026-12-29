@@ -63,6 +63,7 @@ struct connsys_fw_stage {
 
 /* MT_SYSIRQ polarity register */
 #define MT_SYSIRQ_INTPOL_BASE   0x10200A80ULL
+#define BTIF_GIC_SPI            56U
 #define WIFI_GIC_SPI            212U
 
 /* MT6357 PMIC PWRAP registers */
@@ -109,11 +110,14 @@ struct connsys_fw_stage {
 #define BTIF_LSR_THRE           (1U << 5)
 #define BTIF_LSR_TEMT           (1U << 6)
 
+#define STP_TASK_BT             0U
 #define STP_TASK_WMT            4U
 
 static struct {
     uint32_t booted;
     int32_t  last_rc;
+    uint32_t bt_ready;
+    int32_t  bt_rc;
     uint32_t adie_id;
     uint32_t dbg_info;
     uint32_t full_mode;
@@ -246,19 +250,19 @@ static void stp_send_ack(void)
     btif_tx_buf(hdr, 4U);
 }
 
-static int stp_send_wmt(const uint8_t *payload, uint32_t len)
+static int stp_send_pkt(uint8_t task, const uint8_t *payload, uint32_t len)
 {
     uint8_t hdr[4];
     uint8_t trl[2] = { 0, 0 };
 
     if (!cn.full_mode) {
         hdr[0] = 0x80U;                                     /* MAND mode: always 0x80 (stp_core.c:1160) */
-        hdr[1] = (uint8_t)((STP_TASK_WMT << 4) | ((len >> 8) & 0x0FU));
+        hdr[1] = (uint8_t)(((task & 0x0FU) << 4) | ((len >> 8) & 0x0FU));
         hdr[2] = (uint8_t)(len & 0xFFU);
         hdr[3] = 0x00U;
     } else {
         hdr[0] = (uint8_t)(0x80U | ((cn.txseq & 7U) << 3) | (cn.txack & 7U));
-        hdr[1] = (uint8_t)((STP_TASK_WMT << 4) | ((len >> 8) & 0x0FU));
+        hdr[1] = (uint8_t)(((task & 0x0FU) << 4) | ((len >> 8) & 0x0FU));
         hdr[2] = (uint8_t)(len & 0xFFU);
         hdr[3] = (uint8_t)((hdr[0] + hdr[1] + hdr[2]) & 0xFFU);
         uint16_t crc = stp_crc16(payload, len);
@@ -273,8 +277,8 @@ static int stp_send_wmt(const uint8_t *payload, uint32_t len)
     return 1;
 }
 
-/* Receive next STP WMT frame (skips header-only ACKs in FULL mode); returns payload length or -1 */
-static int stp_recv_wmt(uint8_t *out, uint32_t max_len, uint32_t timeout_ms)
+/* Receive next STP frame for want_task (skips header-only ACKs & FW logs); returns payload length or -1 */
+static int stp_recv_pkt(uint8_t want_task, uint8_t *out, uint32_t max_len, uint32_t timeout_ms)
 {
     uint64_t deadline = hv_cntpct() + (uint64_t)timeout_ms * 13000ULL;
 
@@ -291,7 +295,7 @@ static int stp_recv_wmt(uint8_t *out, uint32_t max_len, uint32_t timeout_ms)
             if (!btif_rx_byte(&hdr[i], 200U)) return -1;
         }
 
-        uint32_t type = (hdr[1] >> 4) & 0x07U;
+        uint32_t type = (hdr[1] >> 4) & 0x0FU;
         uint32_t len  = ((uint32_t)(hdr[1] & 0x0FU) << 8) | hdr[2];
 
         if (cn.full_mode) {
@@ -308,8 +312,8 @@ static int stp_recv_wmt(uint8_t *out, uint32_t max_len, uint32_t timeout_ms)
         }
         if (!btif_rx_byte(&trl[0], 200U) || !btif_rx_byte(&trl[1], 200U)) return -1;
 
-        /* Only ACK/advance txack on real data tasks (not FW log STP_TASK=5 / INFO=6) */
-        if (cn.full_mode && type == STP_TASK_WMT) {
+        /* Only ACK/advance txack on real sequenced data tasks (BT=0, WMT=4; not FW log=5/INFO=6) */
+        if (cn.full_mode && (type == STP_TASK_BT || type == STP_TASK_WMT)) {
             uint8_t rxseq = (uint8_t)((hdr[0] >> 3) & 7U);
             if (rxseq != (cn.txack & 7U)) {
                 /* Duplicate/retransmitted frame: re-ACK current txack and keep waiting */
@@ -319,7 +323,7 @@ static int stp_recv_wmt(uint8_t *out, uint32_t max_len, uint32_t timeout_ms)
             cn.txack = (uint8_t)((rxseq + 1U) & 7U);
             stp_send_ack();
         }
-        if (type == STP_TASK_WMT) {
+        if (type == want_task) {
             return (int)(len < max_len ? len : max_len);
         }
     }
@@ -333,11 +337,11 @@ static int wmt_cmd_expect(const uint8_t *cmd, uint32_t cmd_len,
     uint32_t rmax = out ? out_max : sizeof(cn.rxbuf);
     for (uint32_t i = 0; i < 4U && i < rmax; ++i) rb[i] = 0U;
 
-    if (!stp_send_wmt(cmd, cmd_len)) {
+    if (!stp_send_pkt(STP_TASK_WMT, cmd, cmd_len)) {
         cn.dbg_info = (1U << 24) | ((rd32(BTIF_LSR) & 0xFFU) << 16);
         return -1;
     }
-    int rlen = stp_recv_wmt(rb, rmax, timeout_ms);
+    int rlen = stp_recv_pkt(STP_TASK_WMT, rb, rmax, timeout_ms);
     if (rlen < (int)exp_len) {
         cn.dbg_info = (2U << 24) | ((rd32(BTIF_LSR) & 0xFFU) << 16) |
                       ((uint32_t)(rlen & 0xFF) << 8) | rb[0];
@@ -575,6 +579,63 @@ static int connsys_wmt_init(const struct connsys_fw_stage *st, uint64_t stage_pa
     if (wmt_cmd_expect(stp_fm_cmd, sizeof(stp_fm_cmd), stp_fm_evt, sizeof(stp_fm_evt), NULL, 0, 1000U) < 0)
         return -31;
 
+    /* 8. Power ON MT6631 Bluetooth core via WMT_FUNC_CTRL(BT=0, ON=1)
+     *    Non-fatal for Wi-Fi if BT fails; status exported via 0x11253000 for mtk6631b.sys. */
+    cn.bt_ready = 0U;
+    cn.bt_rc = -32;
+    {
+        static const uint8_t bt_on_cmd[6] = { 0x01, 0x06, 0x02, 0x00, 0x00, 0x01 };
+        static const uint8_t bt_on_evt[5] = { 0x02, 0x06, 0x01, 0x00, 0x00 };
+        if (wmt_cmd_expect(bt_on_cmd, sizeof(bt_on_cmd), bt_on_evt, sizeof(bt_on_evt), NULL, 0, 3000U) >= 0) {
+            /* Drain any immediate boot-time BT events cleanly (maintaining txack) */
+            uint8_t tmp[64];
+            while (stp_recv_pkt(STP_TASK_BT, tmp, sizeof(tmp), 40U) > 0) {}
+
+            /* Smoke-test HCI_Reset (0x0C03) over STP BT_TASK_INDX=0 */
+            static const uint8_t hci_rst[4] = { 0x01, 0x03, 0x0C, 0x00 };
+            if (stp_send_pkt(STP_TASK_BT, hci_rst, sizeof(hci_rst))) {
+                int got_cc = 0;
+                for (uint32_t tries = 0; tries < 6U; ++tries) {
+                    int blen = stp_recv_pkt(STP_TASK_BT, tmp, sizeof(tmp), 500U);
+                    if (blen < 0) break;
+                    if (blen >= 7 && tmp[0] == 0x04U && tmp[1] == 0x0EU &&
+                        tmp[4] == 0x03U && tmp[5] == 0x0CU && tmp[6] == 0x00U) {
+                        got_cc = 1;
+                        break;
+                    }
+                }
+                if (got_cc) {
+                    /* Ensure valid BD_ADDR: query Read_BD_ADDR (0x1009); set local fallback if all-zero */
+                    static const uint8_t hci_rd_bd[4] = { 0x01, 0x09, 0x10, 0x00 };
+                    if (stp_send_pkt(STP_TASK_BT, hci_rd_bd, sizeof(hci_rd_bd))) {
+                        int blen = stp_recv_pkt(STP_TASK_BT, tmp, sizeof(tmp), 500U);
+                        if (blen >= 13 && tmp[0] == 0x04U && tmp[1] == 0x0EU &&
+                            tmp[4] == 0x09U && tmp[5] == 0x10U && tmp[6] == 0x00U) {
+                            uint8_t sum = tmp[7] | tmp[8] | tmp[9] | tmp[10] | tmp[11] | tmp[12];
+                            if (sum == 0U) {
+                                /* MediaTek vendor Set BD_ADDR (0xFC1A): 02:66:31:81:68:02 */
+                                static const uint8_t hci_set_bd[10] = {
+                                    0x01, 0x1A, 0xFC, 0x06, 0x02, 0x68, 0x81, 0x31, 0x66, 0x02
+                                };
+                                if (stp_send_pkt(STP_TASK_BT, hci_set_bd, sizeof(hci_set_bd))) {
+                                    (void)stp_recv_pkt(STP_TASK_BT, tmp, sizeof(tmp), 500U);
+                                }
+                            }
+                        }
+                    }
+                    /* Settle any trailing STP ACKs/events so (txseq, txack) is completely quiet for handoff */
+                    while (stp_recv_pkt(STP_TASK_BT, tmp, sizeof(tmp), 30U) > 0) {}
+                    cn.bt_ready = 1U;
+                    cn.bt_rc = 0;
+                } else {
+                    cn.bt_rc = -33;
+                }
+            } else {
+                cn.bt_rc = -34;
+            }
+        }
+    }
+
     return 0;
 }
 
@@ -607,10 +668,15 @@ int hv_connsys_boot(uint64_t stage_pa, uint32_t *out_adie)
         return rc;
     }
 
-    /* Configure MT_SYSIRQ active-low polarity for Wi-Fi SPI 212 (GIC INTID 244) */
-    uint64_t pol_reg = MT_SYSIRQ_INTPOL_BASE + (uint64_t)(WIFI_GIC_SPI / 32U) * 4ULL;
-    set32(pol_reg, 1U << (WIFI_GIC_SPI % 32U));
-    hv_dsb();
+    /* Configure MT_SYSIRQ active-low polarity for Wi-Fi SPI 212 (INTID 244) & BTIF SPI 56 (INTID 88) */
+    {
+        uint64_t wf_reg = MT_SYSIRQ_INTPOL_BASE + (uint64_t)(WIFI_GIC_SPI / 32U) * 4ULL;
+        uint64_t bt_reg = MT_SYSIRQ_INTPOL_BASE + (uint64_t)(BTIF_GIC_SPI / 32U) * 4ULL;
+        set32(wf_reg, 1U << (WIFI_GIC_SPI % 32U));
+        set32(bt_reg, 1U << (BTIF_GIC_SPI % 32U));
+        wr32(BTIF_IER, 0U); /* keep BTIF IRQ masked until Windows mtk6631b.sys loads */
+        hv_dsb();
+    }
 
     /* Scrub staging area inside wifi-reserve-memory so wlan_drv_gen4m sees clean 3 MiB pool */
     memzero_nc(WIFI_RSV_PA, WIFI_RSV_SIZE);
@@ -628,6 +694,18 @@ void hv_connsys_get_status(int32_t *rc, uint32_t *adie, uint32_t *tried)
     if (tried) *tried = (cn.booted || cn.last_rc != 0) ? 1U : 0U;
 }
 
+void hv_connsys_get_bt_handoff(uint32_t *seq_ack_flags, int32_t *bt_rc, uint32_t *adie)
+{
+    if (seq_ack_flags) {
+        *seq_ack_flags = (cn.full_mode ? (1U << 24) : 0U) |
+                         (cn.bt_ready  ? (1U << 16) : 0U) |
+                         ((uint32_t)(cn.txseq & 7U) << 8) |
+                         (uint32_t)(cn.txack & 7U);
+    }
+    if (bt_rc) *bt_rc = cn.bt_rc;
+    if (adie)  *adie  = cn.adie_id;
+}
+
 #else
 int hv_connsys_boot(uint64_t stage_pa, uint32_t *out_adie)
 {
@@ -640,5 +718,11 @@ void hv_connsys_get_status(int32_t *rc, uint32_t *adie, uint32_t *tried)
     if (rc) *rc = 0;
     if (adie) *adie = 0x6631U;
     if (tried) *tried = 1U;
+}
+void hv_connsys_get_bt_handoff(uint32_t *seq_ack_flags, int32_t *bt_rc, uint32_t *adie)
+{
+    if (seq_ack_flags) *seq_ack_flags = (1U << 24) | (1U << 16);
+    if (bt_rc) *bt_rc = 0;
+    if (adie)  *adie  = 0x6631U;
 }
 #endif

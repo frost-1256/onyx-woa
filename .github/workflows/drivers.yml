@@ -84,3 +84,92 @@ jobs:
           name: mtk6631w-arm64
           path: pkg/mtk6631w/
           if-no-files-found: error
+
+  mtk6631b:
+    name: mtk6631b (ARM64, test-signed) + WDI SDK probe
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Probe WDK WDI headers and TLV library
+        shell: pwsh
+        run: |
+          $kits = 'C:\Program Files (x86)\Windows Kits\10'
+          Write-Host "=== WDI headers ==="
+          Get-ChildItem "$kits\Include\$env:WDK_VERSION" -Recurse -Include "*wdi*","*tlv*" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+          Write-Host "=== WDI libs (arm64) ==="
+          Get-ChildItem "$kits\Lib\$env:WDK_VERSION" -Recurse -Include "*wdi*","*tlv*" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'arm64' } | Select-Object -ExpandProperty FullName
+          $dot11 = Join-Path $kits "Include\$env:WDK_VERSION\km\dot11wdi.h"
+          if (Test-Path $dot11) {
+            Write-Host "=== dot11wdi.h WDI_VERSION & characteristics ==="
+            Select-String -Path $dot11 -Pattern "define WDI_VERSION_|NdisMRegisterWdiMiniportDriver|struct _NDIS_MINIPORT_DRIVER_WDI_CHARACTERISTICS" -Context 0,3 | Select-Object -First 30
+          }
+          $tlv = Get-ChildItem "$kits\Include\$env:WDK_VERSION" -Recurse -Filter "TlvGeneratorParser.hpp" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if ($tlv) {
+            Write-Host "=== TlvGeneratorParser.hpp sample ==="
+            Select-String -Path $tlv -Pattern "GenerateWdiGetAdapterCapabilities|ParseWdiTaskScan|GenerateWdiIndicationBssEntryList|ParseWdiTaskConnect|GenerateWdiIndicationAssociationResult|ParseWdiSetAddCipherKeys|GenerateWdiTaskCreatePort" | Select-Object -First 40
+          }
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+        with:
+          msbuild-architecture: x64
+
+      - name: Build mtk6631b.sys (ARM64)
+        shell: pwsh
+        run: |
+          msbuild drivers\mtk6631b\mtk6631b.vcxproj `
+            /p:Configuration=Release /p:Platform=ARM64 `
+            /p:WindowsTargetPlatformVersion=$env:WDK_VERSION `
+            /p:SignMode=Off /m /nologo /v:minimal
+          if ($LASTEXITCODE -ne 0) { throw "msbuild mtk6631b failed" }
+
+      - name: Set up ARM64 MSVC for onyxbt.exe
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64_arm64
+
+      - name: Compile onyxbt.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pkg\mtk6631b | Out-Null
+          cl /nologo /W3 /O2 /MT drivers\mtk6631b\tools\onyxbt.c /Fe:pkg\mtk6631b\onyxbt.exe
+          if ($LASTEXITCODE -ne 0) { throw "onyxbt build failed" }
+
+      - name: Package and Test-Sign mtk6631b
+        shell: pwsh
+        run: |
+          $out = "pkg\mtk6631b"
+          Get-ChildItem drivers\mtk6631b -Recurse -Include "mtk6631b.sys","mtk6631b.inf" |
+            Where-Object { $_.FullName -match '\\ARM64\\Release\\' } |
+            Copy-Item -Destination $out -Force
+          if (-not (Test-Path "$out\mtk6631b.sys")) { throw "mtk6631b.sys not found" }
+
+          $kits = 'C:\Program Files (x86)\Windows Kits\10'
+          $st   = Join-Path $kits "bin\$env:WDK_VERSION\x86\signtool.exe"
+          $i2c  = Join-Path $kits "bin\$env:WDK_VERSION\x86\inf2cat.exe"
+          $pw   = 'onyx-woa-test'
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Onyx WoA Test Signing' `
+                    -CertStoreLocation Cert:\CurrentUser\My -HashAlgorithm SHA256 -NotAfter (Get-Date).AddYears(5)
+          Export-PfxCertificate -Cert $cert -FilePath C:\onyx.pfx -Password (ConvertTo-SecureString $pw -Force -AsPlainText) | Out-Null
+          Export-Certificate -Cert $cert -FilePath "$out\mtk6631b-test.cer" | Out-Null
+
+          $iv = (Get-ChildItem $kits -Recurse -Filter infverif.exe -ErrorAction SilentlyContinue |
+                   Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1).FullName
+          if ($iv) {
+            & $iv /v "$out\mtk6631b.inf"
+            if ($LASTEXITCODE) { Write-Host "InfVerif warning/code: $LASTEXITCODE" }
+          }
+
+          & $i2c /driver:"$((Resolve-Path $out).Path)" /os:10_RS3_ARM64
+          if ($LASTEXITCODE) { throw "inf2cat failed: $LASTEXITCODE" }
+          & $st sign /fd sha256 /f C:\onyx.pfx /p $pw "$out\mtk6631b.sys" "$out\mtk6631b.cat"
+          if ($LASTEXITCODE) { throw "signtool failed: $LASTEXITCODE" }
+          Get-ChildItem $out | Format-Table Name, Length
+
+      - name: Upload mtk6631b Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mtk6631b-arm64
+          path: pkg/mtk6631b/
+          if-no-files-found: error

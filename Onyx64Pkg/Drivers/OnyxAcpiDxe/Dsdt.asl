@@ -142,6 +142,26 @@ DefinitionBlock ("Dsdt.aml", "DSDT", 2, "ONYX64", "MT8168  ", 0x00000001)
             })
         }
 
+        /* MT6631 Connsys Bluetooth (BTIF PIO 0x1100C000 4 KiB, EL2 STP handoff 0x11253000 4 KiB, SPI 56 -> GSIV 88) */
+        Device (BTH0)
+        {
+            Name (_HID, "MTK6631B")
+            Name (_UID, 0)
+            Name (_CCA, 0)
+
+            Method (_STA, 0, NotSerialized)
+            {
+                Return (0x0F)
+            }
+
+            Name (_CRS, ResourceTemplate ()
+            {
+                Memory32Fixed (ReadWrite, 0x1100C000, 0x00001000)
+                Memory32Fixed (ReadWrite, 0x11253000, 0x00001000)
+                Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { 88 }
+            })
+        }
+
         /* EL2 Virtual Platform EC (0x11251000, trapped by hv_ec.c) */
         OperationRegion (OEC0, SystemMemory, 0x11251000, 0x0100)
         Field (OEC0, DWordAcc, NoLock, Preserve)

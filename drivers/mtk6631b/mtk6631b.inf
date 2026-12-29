@@ -1,0 +1,56 @@
+;
+; mtk6631b.inf - MediaTek MT6631 Connsys Bluetooth Bus Driver (BTHX / MS_BTHX_BTHMINI)
+;                for Amazon Fire HD 8 (2020 / onyx) Windows 10 ARM64
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+CatalogFile = mtk6631b.cat
+DriverVer   = 12/29/2026,1.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+mtk6631b.sys = 1,,
+
+[Manufacturer]
+%MfgName% = OnyxBtMfg, NTARM64.10.0...16299
+
+[OnyxBtMfg.NTARM64.10.0...16299]
+%DeviceDesc% = MTK6631B_Device, ACPI\MTK6631B
+
+[MTK6631B_Device.NT]
+CopyFiles = MTK6631B.CopyFiles
+
+[MTK6631B.CopyFiles]
+mtk6631b.sys
+
+[MTK6631B_Device.NT.Services]
+AddService = mtk6631b, 0x00000002, MTK6631B_Service
+
+[MTK6631B_Service]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %13%\mtk6631b.sys
+
+[MTK6631B_Device.NT.Wdf]
+KmdfService = mtk6631b, MTK6631B_WdfSection
+
+[MTK6631B_WdfSection]
+KmdfLibraryVersion = 1.15
+
+[Strings]
+ProviderName = "Onyx WoA Project"
+MfgName      = "MediaTek (Onyx WoA)"
+DeviceDesc   = "MediaTek MT6631 Bluetooth Bus Controller (Onyx)"
+ServiceDesc  = "MediaTek MT6631 Bluetooth BTHX Bus Driver"
+DiskName     = "MediaTek MT6631 Bluetooth Driver Disk"

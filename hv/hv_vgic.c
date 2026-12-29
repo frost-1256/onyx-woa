@@ -161,11 +161,13 @@ static void phys_gicd_wait_rwp(void) {
 /* Configure MT_SYSIRQ polarity for known Active-Low MT8168 SPIs */
 static void mt_sysirq_configure_spi(uint32_t spi) {
     /* Known Active-Low SPIs on MT8168 (from HARDWARE_SPEC.md):
-     * USB/xHCI: 67, 16; MSDC0/1: 23, 24; I2C0..3: 28..31; UART0..2: 35..37; Mali: 201..203 */
+     * USB/xHCI: 67, 16; MSDC0/1: 23, 24; I2C0..3: 28..31; UART0..2: 35..37;
+     * BTIF: 56 (APDMA 49, 50); Mali: 201..203; Connsys BTIF_WAK/WiFi: 211, 212 */
     int invert = 0;
     if (spi == 16U || spi == 67U || spi == 23U || spi == 24U ||
         (spi >= 28U && spi <= 31U) || (spi >= 35U && spi <= 37U) ||
-        (spi >= 201U && spi <= 203U)) {
+        spi == 49U || spi == 50U || spi == 56U ||
+        (spi >= 201U && spi <= 203U) || spi == 211U || spi == 212U) {
         invert = 1;
     }
     if (invert) {

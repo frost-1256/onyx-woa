@@ -120,4 +120,5 @@ void     hv_audio_diag_beep(void);
 /* ---- hv_connsys.c: MT8168/MT6631 Connsys MCU boot, patch & RF calibration ---- */
 int  hv_connsys_boot(uint64_t stage_pa, uint32_t *out_adie);
 void hv_connsys_get_status(int32_t *rc, uint32_t *adie, uint32_t *tried);
+void hv_connsys_get_bt_handoff(uint32_t *seq_ack_flags, int32_t *bt_rc, uint32_t *adie);
 #endif

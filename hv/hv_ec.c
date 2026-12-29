@@ -13,6 +13,7 @@
 
 #define EC_IPA          0x11251000ULL
 #define PWM_IPA         0x11252000ULL
+#define BTST_IPA        0x11253000ULL
 
 #define MT6370_PMU      0x34U
 #define MT6370_TCPC     0x4EU
@@ -339,6 +340,27 @@ static void pwm_wr(uint32_t off, uint32_t val, uint32_t bytes)
     }
 }
 
+/* Read-only MT6631 Bluetooth STP handoff status block @ 0x11253000 for mtk6631b.sys */
+static uint32_t btst_rd(uint32_t off, uint32_t bytes)
+{
+    uint32_t flags = 0, adie = 0;
+    int32_t btrc = 0;
+    (void)bytes;
+    hv_connsys_get_bt_handoff(&flags, &btrc, &adie);
+    switch (off & ~3U) {
+    case 0x00U: return 0x42545354U; /* "BTST" */
+    case 0x04U: return flags;       /* bit24=full_mode, bit16=bt_ready, [10:8]=txseq, [2:0]=txack */
+    case 0x08U: return (uint32_t)btrc;
+    case 0x0CU: return adie;
+    default:    return 0U;
+    }
+}
+
+static void btst_wr(uint32_t off, uint32_t val, uint32_t bytes)
+{
+    (void)off; (void)val; (void)bytes;
+}
+
 int hv_ec_mmio(struct hv_regs *regs, uint64_t ipa, uint32_t esr)
 {
     if (ipa >= EC_IPA && ipa < EC_IPA + 0x1000ULL) {
@@ -347,6 +369,9 @@ int hv_ec_mmio(struct hv_regs *regs, uint64_t ipa, uint32_t esr)
     if (ipa >= PWM_IPA && ipa < PWM_IPA + 0x1000ULL) {
         return hv_mmio_emulate(regs, esr, (uint32_t)(ipa - PWM_IPA), pwm_rd, pwm_wr);
     }
+    if (ipa >= BTST_IPA && ipa < BTST_IPA + 0x1000ULL) {
+        return hv_mmio_emulate(regs, esr, (uint32_t)(ipa - BTST_IPA), btst_rd, btst_wr);
+    }
     return 0;
 }
 
@@ -354,6 +379,7 @@ void hv_ec_init(void)
 {
     hv_s2_unmap_page(EC_IPA);
     hv_s2_unmap_page(PWM_IPA);
+    hv_s2_unmap_page(BTST_IPA);
 
     ec.bl_raw = read_bl_hw();
     ec.pwm_pending_duty = ec.bl_raw;
