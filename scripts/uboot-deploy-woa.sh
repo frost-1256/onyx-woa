@@ -107,11 +107,17 @@ if [ "$UPDATE_WIFI" -eq 1 ] && [ -d "$WIFI_DIR" ]; then
   for f in mtk6631w.sys mtk6631w.inf mtk6631w.cat mtk6631w-test.cer onyxwifi.exe; do
     [ -f "$WIFI_DIR/$f" ] && deploy_file "$WIFI_DIR/$f" "/woa/wifi/$f"
   done
+  if [ -d "$WOA_ROOT/out/mtk6631w_ndis_bak" ]; then
+    "$FB" oem run:"fatmkdir mmc 1:1 /woa/wifi_bak" || true
+    for f in mtk6631w.sys mtk6631w.inf mtk6631w.cat mtk6631w-test.cer onyxwifi.exe; do
+      [ -f "$WOA_ROOT/out/mtk6631w_ndis_bak/$f" ] && deploy_file "$WOA_ROOT/out/mtk6631w_ndis_bak/$f" "/woa/wifi_bak/$f"
+    done
+  fi
   TMP_WBAT=$(mktemp)
   cat <<'EOF' | sed 's/$/\r/' > "$TMP_WBAT"
 @echo off
 setlocal enabledelayedexpansion
-echo === Onyx MT6631 Wi-Fi Driver Installer ===
+echo === Onyx MT6631 WDI Wi-Fi Driver Installer ===
 if exist S:\woa\wifi\mtk6631w-test.cer (
   certutil -addstore Root S:\woa\wifi\mtk6631w-test.cer
   certutil -addstore TrustedPublisher S:\woa\wifi\mtk6631w-test.cer
@@ -129,15 +135,37 @@ for /f "tokens=1,* delims=:" %%A in ('pnputil /enum-drivers') do (
 )
 pnputil /add-driver S:\woa\wifi\mtk6631w.inf /install
 pnputil /scan-devices
-timeout /t 2 >nul
+timeout /t 3 >nul
 echo.
 echo === Status ===
 onyxwifi status
 echo.
 echo === Last Log ===
 onyxwifi log
+echo.
+echo Note: If switching from NDIS 6.30 to WDI for the first time, reboot once (shutdown /r /t 0) so wdiwifi.sys binds cleanly.
 EOF
   deploy_file "$TMP_WBAT" "/w.bat"
+  cat <<'EOF' | sed 's/$/\r/' > "$TMP_WBAT"
+@echo off
+setlocal enabledelayedexpansion
+echo === Rollback to NDIS 6.30 mtk6631w Backup ===
+if exist S:\woa\wifi_bak\mtk6631w-test.cer (
+  certutil -addstore Root S:\woa\wifi_bak\mtk6631w-test.cer
+  certutil -addstore TrustedPublisher S:\woa\wifi_bak\mtk6631w-test.cer
+)
+copy /Y S:\woa\wifi_bak\onyxwifi.exe C:\Windows\System32\onyxwifi.exe
+set LAST_OEM=
+for /f "tokens=1,* delims=:" %%A in ('pnputil /enum-drivers') do (
+  echo(%%B | findstr /i "oem" >nul && set "LAST_OEM=%%B"
+  echo(%%B | findstr /i "mtk6631w.inf" >nul && (
+    for /f "tokens=1" %%C in ("!LAST_OEM!") do pnputil /delete-driver %%C /uninstall /force
+  )
+)
+pnputil /add-driver S:\woa\wifi_bak\mtk6631w.inf /install
+pnputil /scan-devices
+EOF
+  deploy_file "$TMP_WBAT" "/wbak.bat"
   cat <<'EOF' | sed 's/$/\r/' > "$TMP_WBAT"
 @echo off
 setlocal enabledelayedexpansion
