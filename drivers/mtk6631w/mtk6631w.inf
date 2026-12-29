@@ -1,5 +1,5 @@
 ;
-; mtk6631w.inf - MediaTek MT6631 CONNAC 1.0 Wi-Fi (NDIS 6.30) for Fire HD 8 (Onyx)
+; mtk6631w.inf - MediaTek MT6631 CONNAC 1.0 Wi-Fi (WDI / NDIS 6.50) for Fire HD 8 (Onyx)
 ;
 [Version]
 Signature   = "$WINDOWS NT$"
@@ -7,7 +7,7 @@ Class       = Net
 ClassGUID   = {4d36e972-e325-11ce-bfc1-08002be10318}
 Provider    = %ProviderName%
 CatalogFile = mtk6631w.cat
-DriverVer   = 12/27/2026,1.0.0.0
+DriverVer   = 12/29/2026,2.0.0.0
 PnpLockdown = 1
 
 [Manufacturer]
@@ -16,22 +16,30 @@ PnpLockdown = 1
 [OnyxMfg.NTARM64.10.0...16299]
 %DeviceDesc% = MTK6631W.ndi, ACPI\MTK6631
 
-[MTK6631W.ndi]
-Characteristics = 0x84 ; NCF_PHYSICAL | NCF_HAS_UI
-BusType         = 1    ; Internal
-*IfType         = 6    ; IF_TYPE_ETHERNET_CSMACD
-*MediaType      = 0    ; NdisMedium802_3
-*PhysicalMediaType = 0 ; NdisPhysicalMediumUnspecified
-AddReg          = MTK6631W.Reg
-CopyFiles       = MTK6631W.CopyFiles
+[MTK6631W.ndi.NT]
+Characteristics    = 0x84 ; NCF_PHYSICAL | NCF_HAS_UI
+BusType            = 1    ; Internal (ACPI)
+*IfType            = 71   ; IF_TYPE_IEEE80211
+*MediaType         = 16   ; NdisMediumNative802_11
+*PhysicalMediaType = 9    ; NdisPhysicalMediumNative802_11
+Include            = netvwifibus.inf
+Needs              = VWiFiBus.CopyFiles
+AddReg             = MTK6631W.Reg
+CopyFiles          = MTK6631W.CopyFiles
 
-[MTK6631W.ndi.Services]
-AddService = mtk6631w, 2, MTK6631W.Service
+[MTK6631W.ndi.NT.HW]
+Include            = netvwifibus.inf
+Needs              = VWiFiBus.PnPFilterRegistration
+
+[MTK6631W.ndi.NT.Services]
+Include            = netvwifibus.inf
+Needs              = VWiFiBus.Services
+AddService         = mtk6631w, 2, MTK6631W.Service
 
 [MTK6631W.Reg]
 HKR, Ndi,            Service,    0, "mtk6631w"
 HKR, Ndi\Interfaces, UpperRange, 0, "ndis5"
-HKR, Ndi\Interfaces, LowerRange, 0, "ethernet"
+HKR, Ndi\Interfaces, LowerRange, 0, "wlan,ethernet,vwifi"
 
 [MTK6631W.Service]
 DisplayName    = %ServiceDesc%
@@ -57,5 +65,5 @@ MTK6631W.CopyFiles = 13
 ProviderName = "Onyx WoA Project"
 MfgName      = "MediaTek (Onyx WoA)"
 DeviceDesc   = "MediaTek MT6631 Wi-Fi Adapter (Onyx)"
-ServiceDesc  = "MediaTek MT6631 Wi-Fi Miniport Driver"
+ServiceDesc  = "MediaTek MT6631 WDI Wi-Fi Miniport Driver"
 DiskName     = "MediaTek MT6631 Wi-Fi Driver Disk"

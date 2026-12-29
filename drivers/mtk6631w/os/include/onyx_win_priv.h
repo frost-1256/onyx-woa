@@ -3,6 +3,7 @@
 
 #include "precomp.h"
 #include "win_ndis.h"
+#include "onyx_wdi_iface.h"
 
 #define ONYX_POOL_TAG       'W66M'
 #define ONYX_LOG_BUF_SIZE   (64 * 1024)
@@ -19,7 +20,7 @@ struct ONYX_EAPOL_RING {
 struct ONYX_ADAPTER {
     NDIS_HANDLE MiniportHandle;
     NDIS_HANDLE InterruptHandle;
-    NDIS_HANDLE RxNblPool;
+    void       *WdiCtx;
 
     /* Hardware physical & virtual mappings (from ACPI\MTK6631 _CRS) */
     PHYSICAL_ADDRESS CsrPa;
@@ -69,10 +70,10 @@ struct ONYX_ADAPTER {
     ONYX_SCAN_LIST ScanList;
     KEVENT         ScanDoneEvent;
 
-    /* EAPOL RX queue for onyxwifi.exe 4-way handshake */
+    /* Legacy EAPOL RX ring (unused in WDI mode; kept for ABI compat) */
     struct ONYX_EAPOL_RING EapolRx;
 
-    /* Cached NDIS RX packet filter & multicast list (applied at PASSIVE_LEVEL) */
+    /* Cached RX packet filter & multicast list (applied at PASSIVE_LEVEL) */
     KSPIN_LOCK     FilterLock;
     ULONG          PacketFilter;
     ULONG          McastCount;
@@ -91,17 +92,13 @@ void     onyx_axi_dpc(struct ONYX_ADAPTER *pAd);
 void     onyx_axi_filter_int_msk(uint32_t *pu4Val);
 
 /* gl_kal_win.c */
-void     onyx_log_init(void);
-void     onyx_persist_log_init(void *emi_va, uint32_t emi_len);
-void     onyx_persist_log_uninit(void);
-ULONG    onyx_log_read(char *out, ULONG max_len);
-ULONG    onyx_prev_log_read(char *out, ULONG max_len);
 void     onyx_eapol_enqueue_rx(struct ONYX_ADAPTER *pAd, const uint8_t *eth_frame, uint32_t len);
 BOOLEAN  onyx_eapol_dequeue_rx(struct ONYX_ADAPTER *pAd, ONYX_EAPOL_FRAME *out);
 NTSTATUS onyx_send_raw_eth_frame(struct ONYX_ADAPTER *pAd, const uint8_t *frame, uint32_t len);
-
-/* ndis_miniport.c */
-void     onyx_ndis_rx_indicate(struct ONYX_ADAPTER *pAd, const uint8_t *eth_frame, uint32_t len);
-void     onyx_ndis_indicate_link(struct ONYX_ADAPTER *pAd, BOOLEAN connected);
+uint32_t kalHardStartXmitEx(struct sk_buff *prSkb,
+                            struct net_device *prDev,
+                            struct GLUE_INFO *prGlueInfo,
+                            uint8_t ucBssIndex,
+                            uint8_t exemptionAction);
 
 #endif /* _ONYX_WIN_PRIV_H */

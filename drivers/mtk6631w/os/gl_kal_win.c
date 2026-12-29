@@ -6,15 +6,17 @@
 /* -------------------------------------------------------------------------
  * 64 KiB Circular Debug Log Buffer + 16 KiB Persistent Crash Log in EMI DRAM
  * ------------------------------------------------------------------------- */
-#define ONYX_PERSIST_MAGIC   0x4F4E5958U /* "ONYX" */
+#define ONYX_PERSIST_MAGIC   0x4F4E5959U /* "ONYY" (v2 with crash counter) */
 #define ONYX_PERSIST_OFFSET  0x003FC000U /* top 16 KiB of 4 MiB EMI (0xB33FC000) */
-#define ONYX_PERSIST_DATA_SZ (16384U - 16U)
+#define ONYX_PERSIST_DATA_SZ (16384U - 24U)
 
 struct ONYX_PERSIST_LOG {
     volatile uint32_t magic;
     volatile uint32_t head;
     volatile uint32_t len;
     volatile uint32_t boot_seq;
+    volatile uint32_t init_in_progress;
+    volatile uint32_t consecutive_crashes;
     volatile char     data[ONYX_PERSIST_DATA_SZ];
 };
 
@@ -27,6 +29,7 @@ static ULONG      g_LogLen  = 0;
 static struct ONYX_PERSIST_LOG *g_PersistLog = NULL;
 static char       g_PrevLogBuf[ONYX_PERSIST_DATA_SZ];
 static ULONG      g_PrevLogLen = 0;
+static ULONG      g_ConsecutiveCrashes = 0;
 
 void onyx_log_init(void)
 {
@@ -42,6 +45,7 @@ void onyx_persist_log_init(void *emi_va, uint32_t emi_len)
 {
     struct ONYX_PERSIST_LOG *p;
     uint32_t prev_seq = 0;
+    uint32_t crashes = 0;
     KIRQL irql;
 
     if (!emi_va || emi_len < ONYX_PERSIST_OFFSET + sizeof(struct ONYX_PERSIST_LOG))
@@ -49,19 +53,28 @@ void onyx_persist_log_init(void *emi_va, uint32_t emi_len)
 
     p = (struct ONYX_PERSIST_LOG *)((uint8_t *)emi_va + ONYX_PERSIST_OFFSET);
     KeAcquireSpinLock(&g_LogLock, &irql);
-    if (p->magic == ONYX_PERSIST_MAGIC && p->len > 0 && p->len <= ONYX_PERSIST_DATA_SZ) {
-        uint32_t count = p->len;
-        uint32_t head  = p->head % ONYX_PERSIST_DATA_SZ;
-        uint32_t start = (head + ONYX_PERSIST_DATA_SZ - count) % ONYX_PERSIST_DATA_SZ;
-        for (uint32_t i = 0; i < count; i++)
-            g_PrevLogBuf[i] = p->data[(start + i) % ONYX_PERSIST_DATA_SZ];
-        g_PrevLogLen = count;
+    if (p->magic == ONYX_PERSIST_MAGIC && p->len <= ONYX_PERSIST_DATA_SZ) {
+        if (p->len > 0) {
+            uint32_t count = p->len;
+            uint32_t head  = p->head % ONYX_PERSIST_DATA_SZ;
+            uint32_t start = (head + ONYX_PERSIST_DATA_SZ - count) % ONYX_PERSIST_DATA_SZ;
+            for (uint32_t i = 0; i < count; i++)
+                g_PrevLogBuf[i] = p->data[(start + i) % ONYX_PERSIST_DATA_SZ];
+            g_PrevLogLen = count;
+        }
         prev_seq = p->boot_seq;
+        crashes = p->consecutive_crashes;
+        if (p->init_in_progress == 1U) {
+            if (crashes < 100U) crashes++;
+        }
     }
     p->magic = ONYX_PERSIST_MAGIC;
     p->head = 0;
     p->len = 0;
     p->boot_seq = prev_seq + 1U;
+    p->init_in_progress = 0U;
+    p->consecutive_crashes = crashes;
+    g_ConsecutiveCrashes = crashes;
     g_PersistLog = p;
     /* Copy any early boot log lines already in g_LogBuf */
     {
@@ -74,6 +87,40 @@ void onyx_persist_log_init(void *emi_va, uint32_t emi_len)
     }
     KeMemoryBarrier();
     KeReleaseSpinLock(&g_LogLock, irql);
+}
+
+ULONG onyx_persist_begin_init(void)
+{
+    KIRQL irql;
+    ULONG crashes;
+    if (!g_LogInited) return 0;
+    KeAcquireSpinLock(&g_LogLock, &irql);
+    crashes = g_ConsecutiveCrashes;
+    if (g_PersistLog) {
+        g_PersistLog->init_in_progress = 1U;
+        KeMemoryBarrier();
+    }
+    KeReleaseSpinLock(&g_LogLock, irql);
+    return crashes;
+}
+
+void onyx_persist_mark_stable(void)
+{
+    KIRQL irql;
+    if (!g_LogInited) return;
+    KeAcquireSpinLock(&g_LogLock, &irql);
+    g_ConsecutiveCrashes = 0;
+    if (g_PersistLog) {
+        g_PersistLog->init_in_progress = 0U;
+        g_PersistLog->consecutive_crashes = 0U;
+        KeMemoryBarrier();
+    }
+    KeReleaseSpinLock(&g_LogLock, irql);
+}
+
+void onyx_persist_reset_crashes(void)
+{
+    onyx_persist_mark_stable();
 }
 
 void onyx_persist_log_uninit(void)
@@ -773,10 +820,11 @@ u_int8_t kalQoSFrameClassifierAndPacketInfo(IN struct GLUE_INFO *prGlueInfo,
     return TRUE;
 }
 
-uint32_t kalHardStartXmit(struct sk_buff *prSkb,
-                          IN struct net_device *prDev,
-                          struct GLUE_INFO *prGlueInfo,
-                          uint8_t ucBssIndex)
+uint32_t kalHardStartXmitEx(struct sk_buff *prSkb,
+                            IN struct net_device *prDev,
+                            struct GLUE_INFO *prGlueInfo,
+                            uint8_t ucBssIndex,
+                            uint8_t exemptionAction)
 {
     struct QUE_ENTRY *prQueueEntry;
     struct TX_PACKET_INFO rTxPktInfo;
@@ -796,8 +844,15 @@ uint32_t kalHardStartXmit(struct sk_buff *prSkb,
     if (rTxPktInfo.u2Flag & BIT(ENUM_PKT_1X)) {
         struct STA_RECORD *prStaRec = cnmGetStaRecByAddress(
             prGlueInfo->prAdapter, ucBssIndex, rTxPktInfo.aucEthDestAddr);
-        if (prStaRec && prStaRec->fgTransmitKeyExist)
+        BOOLEAN hasKey = (prStaRec && prStaRec->fgTransmitKeyExist) ? TRUE : FALSE;
+        /* exemptionAction: 0=NO_EXEMPTION, 1=ALWAYS, 2=ON_KEY_UNAVAILABLE */
+        if (exemptionAction == 1U) {
+            rTxPktInfo.u2Flag |= (uint16_t)BIT(ENUM_PKT_NON_PROTECTED_1X);
+        } else if (hasKey) {
             rTxPktInfo.u2Flag |= (uint16_t)BIT(ENUM_PKT_PROTECTED_1X);
+        } else {
+            rTxPktInfo.u2Flag |= (uint16_t)BIT(ENUM_PKT_NON_PROTECTED_1X);
+        }
     }
 
     RtlZeroMemory(prSkb->cb, sizeof(prSkb->cb));
@@ -819,6 +874,14 @@ uint32_t kalHardStartXmit(struct sk_buff *prSkb,
 
     kalSetEvent(prGlueInfo);
     return WLAN_STATUS_SUCCESS;
+}
+
+uint32_t kalHardStartXmit(struct sk_buff *prSkb,
+                          IN struct net_device *prDev,
+                          struct GLUE_INFO *prGlueInfo,
+                          uint8_t ucBssIndex)
+{
+    return kalHardStartXmitEx(prSkb, prDev, prGlueInfo, ucBssIndex, 2U);
 }
 
 NTSTATUS onyx_send_raw_eth_frame(struct ONYX_ADAPTER *pAd, const uint8_t *frame, uint32_t len)
@@ -946,14 +1009,16 @@ uint32_t kalRxIndicateOnePkt(IN struct GLUE_INFO *prGlueInfo, IN void *pvPkt)
 
     if (!skb) return WLAN_STATUS_FAILURE;
     if (pAd && skb->len >= ETH_HLEN) {
+        struct PACKET_PRIVATE_RX_DATA *rxPriv = GLUE_GET_PKT_PRIVATE_RX_DATA(skb);
         uint16_t etype = (uint16_t)(((uint16_t)skb->data[12] << 8) | skb->data[13]);
         InterlockedIncrement(&pAd->RxPackets);
         if (etype == ETH_P_PAE) {
-            onyx_log_printf("RX: EAPOL frame (%u B)\n", skb->len);
-            onyx_eapol_enqueue_rx(pAd, skb->data, skb->len);
-        } else if (pAd->LinkUp) {
-            onyx_ndis_rx_indicate(pAd, skb->data, skb->len);
+            InterlockedIncrement(&pAd->EapolRxCount);
+            onyx_log_printf("RX: EAPOL frame (%u B prot=%u)\n", skb->len, (unsigned)rxPriv->fgProtected);
         }
+        /* In WDI mode, deliver ALL frames (including 0x888E EAPOL!) to wdiwifi.sys
+         * so Windows wlansvc executes the 4-way handshake natively. */
+        onyx_wdi_on_rx_eth_frame(pAd, skb->data, skb->len, rxPriv->fgProtected, rxPriv->ucTid);
     }
     kalPacketFree(prGlueInfo, skb);
     return WLAN_STATUS_SUCCESS;
@@ -1029,13 +1094,17 @@ void kalIndicateBssInfo(IN struct GLUE_INFO *prGlueInfo,
             }
             pAd->ScanList.Bss[idx] = bss;
             KeReleaseSpinLock(&pAd->ScanLock, irql);
-            return;
+            goto indicate_wdi;
         }
     }
     if (pAd->ScanList.Count < ONYX_MAX_SCAN_BSS) {
         pAd->ScanList.Bss[pAd->ScanList.Count++] = bss;
     }
     KeReleaseSpinLock(&pAd->ScanLock, irql);
+
+indicate_wdi:
+    onyx_wdi_on_bss_beacon(pAd, pucFrameBuf, u4BufLen, ucChannelNum,
+                           (eBand == BAND_5G) ? 1U : 0U, i4SignalStrength);
 }
 
 void kalScanDone(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucBssIndex, IN uint32_t status)
@@ -1043,8 +1112,10 @@ void kalScanDone(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucBssIndex, IN uint
     struct ONYX_ADAPTER *pAd = prGlueInfo ? prGlueInfo->prWinAdapter : NULL;
     (void)ucBssIndex;
     onyx_log_printf("SCAN DONE: status=0x%x count=%u\n", status, pAd ? pAd->ScanList.Count : 0U);
-    if (pAd)
+    if (pAd) {
         KeSetEvent(&pAd->ScanDoneEvent, IO_NO_INCREMENT, FALSE);
+        onyx_wdi_on_scan_done(pAd, status);
+    }
 }
 
 enum ENUM_PARAM_MEDIA_STATE kalGetMediaStateIndicated(IN struct GLUE_INFO *prGlueInfo, IN uint8_t ucBssIndex)
@@ -1072,6 +1143,7 @@ void kalIndicateStatusAndComplete(IN struct GLUE_INFO *prGlueInfo,
 
     if (eStatus == WLAN_STATUS_MEDIA_CONNECT) {
         pAd->Associated = 1;
+        pAd->LinkUp = 1;
         prGlueInfo->eParamMediaStateIndicated = MEDIA_STATE_CONNECTED;
         if (prGlueInfo->prAdapter && prGlueInfo->prAdapter->prAisBssInfo[0]) {
             struct BSS_INFO *bi = prGlueInfo->prAdapter->prAisBssInfo[0];
@@ -1081,20 +1153,23 @@ void kalIndicateStatusAndComplete(IN struct GLUE_INFO *prGlueInfo,
         onyx_log_printf("MEDIA CONNECT: BSSID=%02x:%02x:%02x:%02x:%02x:%02x ch=%u\n",
                         pAd->Bssid[0], pAd->Bssid[1], pAd->Bssid[2],
                         pAd->Bssid[3], pAd->Bssid[4], pAd->Bssid[5], pAd->Channel);
-        /* For Open networks (no WPA2), bring NDIS link up immediately;
-         * for WPA2, onyxwifi.exe calls IOCTL_ONYX_WIFI_SET_LINK(1) after 4-way handshake */
-        if (prGlueInfo->rWpaInfo[0].u4WpaVersion == IW_AUTH_WPA_VERSION_DISABLED) {
-            onyx_ndis_indicate_link(pAd, TRUE);
-        }
+        onyx_wdi_on_media_connect(pAd, pAd->Bssid, (uint8_t)pAd->Channel, pAd->Rssi);
     } else if (eStatus == WLAN_STATUS_MEDIA_DISCONNECT ||
                eStatus == WLAN_STATUS_MEDIA_DISCONNECT_LOCALLY) {
         pAd->Associated = 0;
+        pAd->LinkUp = 0;
         prGlueInfo->eParamMediaStateIndicated = MEDIA_STATE_DISCONNECTED;
         RtlZeroMemory(pAd->Bssid, 6);
         onyx_log_printf("MEDIA DISCONNECT (0x%x)\n", eStatus);
-        onyx_ndis_indicate_link(pAd, FALSE);
+        onyx_wdi_on_media_disconnect(pAd, eStatus);
+    } else if (eStatus == WLAN_STATUS_JOIN_FAILURE) {
+        pAd->Associated = 0;
+        pAd->LinkUp = 0;
+        onyx_log_printf("JOIN FAILURE (0x%x)\n", eStatus);
+        onyx_wdi_on_join_failure(pAd, eStatus);
     } else if (eStatus == WLAN_STATUS_SCAN_COMPLETE) {
         KeSetEvent(&pAd->ScanDoneEvent, IO_NO_INCREMENT, FALSE);
+        onyx_wdi_on_scan_done(pAd, 0);
     }
 }
 

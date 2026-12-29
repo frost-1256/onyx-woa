@@ -71,7 +71,7 @@ extern u_int8_t fgIsBusAccessFailed;
 
 #define GLUE_BOW_KFIFO_DEPTH            (1024)
 #define GLUE_INFO_WSCIE_LENGTH          (500)
-#define CFG_CFG80211_IE_BUF_LEN         (512)
+#define CFG_CFG80211_IE_BUF_LEN         (1024)
 #define NON_WFA_VENDOR_IE_MAX_LEN       (128)
 #define GLUE_GET_PKT_ETHER_DEST_ADDR(_p) ((uint8_t *)(((struct sk_buff *)(_p))->data))
 
@@ -339,6 +339,10 @@ struct PACKET_PRIVATE_DATA {
 struct PACKET_PRIVATE_RX_DATA {
     uint64_t u8IntTime;
     uint64_t u8RxTime;
+    uint8_t  ucSecMode;
+    uint8_t  ucTid;
+    uint8_t  fgProtected;
+    uint8_t  ucPad;
 };
 
 /* Spinlock macros in glue layer */

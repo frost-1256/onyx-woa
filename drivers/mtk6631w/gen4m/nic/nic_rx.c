@@ -1160,6 +1160,17 @@ void nicRxProcessPktWithoutReorder(IN struct ADAPTER
 		0))
 		prSwRfb->prStaRec->u4TotalRxPktsNumber++;
 #endif
+	if (prSwRfb->pvPacket) {
+		struct PACKET_PRIVATE_RX_DATA *prRxPriv =
+			GLUE_GET_PKT_PRIVATE_RX_DATA(prSwRfb->pvPacket);
+		prRxPriv->ucSecMode = prSwRfb->ucSecMode;
+		prRxPriv->ucTid = prSwRfb->ucTid;
+		prRxPriv->fgProtected =
+			(prSwRfb->ucSecMode != CIPHER_SUITE_NONE ||
+			 (prSwRfb->prRxStatusGroup4 &&
+			  (prSwRfb->prRxStatusGroup4->u2FrameCtrl &
+			   MASK_FC_PROTECTED_FRAME))) ? 1 : 0;
+	}
 	if (kalProcessRxPacket(prAdapter->prGlueInfo,
 			       prSwRfb->pvPacket,
 			       prSwRfb->pvHeader,

@@ -10,11 +10,13 @@ FD="$WOA_ROOT/out/ONYX64_EFI.fd"
 DTB="$WOA_ROOT/out/onyx.dtb"
 MALI_DIR="$WOA_ROOT/out/maliwddm-arm64/maliwddm"
 WIFI_DIR="$WOA_ROOT/out/mtk6631w"
+BT_DIR="$WOA_ROOT/out/mtk6631b"
 FW_DIR="/home/spring/onyx-kali/firmware"
 UPDATE_ALL=0
 UPDATE_MALI=0
 UPDATE_FW=0
 UPDATE_WIFI=0
+UPDATE_BT=0
 DO_BOOT=1
 
 for arg in "$@"; do
@@ -23,8 +25,9 @@ for arg in "$@"; do
     --mali)    UPDATE_MALI=1 ;;
     --fw)      UPDATE_FW=1 ;;
     --wifi)    UPDATE_WIFI=1 ;;
+    --bt)      UPDATE_BT=1 ;;
     --no-boot) DO_BOOT=0 ;;
-    *) echo "Usage: $0 [--all] [--mali] [--fw] [--wifi] [--no-boot]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--all] [--mali] [--fw] [--wifi] [--bt] [--no-boot]" >&2; exit 2 ;;
   esac
 done
 
@@ -181,6 +184,45 @@ EOF
   deploy_file "$TMP_WBAT" "/p.bat"
   rm -f "$TMP_WBAT"
   "$FB" oem run:"fatls mmc 1:1 /woa/wifi"
+fi
+
+if [ "$UPDATE_BT" -eq 1 ] && [ -d "$BT_DIR" ]; then
+  "$FB" oem run:"fatmkdir mmc 1:1 /woa/bt" || true
+  for f in mtk6631b.sys mtk6631b.inf mtk6631b.cat mtk6631b-test.cer onyxbt.exe; do
+    [ -f "$BT_DIR/$f" ] && deploy_file "$BT_DIR/$f" "/woa/bt/$f"
+  done
+  TMP_BBAT=$(mktemp)
+  cat <<'EOF' | sed 's/$/\r/' > "$TMP_BBAT"
+@echo off
+setlocal enabledelayedexpansion
+echo === Onyx MT6631 Bluetooth Driver Installer ===
+if exist S:\woa\bt\mtk6631b-test.cer (
+  certutil -addstore Root S:\woa\bt\mtk6631b-test.cer
+  certutil -addstore TrustedPublisher S:\woa\bt\mtk6631b-test.cer
+)
+copy /Y S:\woa\bt\onyxbt.exe C:\Windows\System32\onyxbt.exe
+set LAST_OEM=
+for /f "tokens=1,* delims=:" %%A in ('pnputil /enum-drivers') do (
+  echo(%%B | findstr /i "oem" >nul && set "LAST_OEM=%%B"
+  echo(%%B | findstr /i "mtk6631b.inf" >nul && (
+    for /f "tokens=1" %%C in ("!LAST_OEM!") do pnputil /delete-driver %%C /uninstall /force
+  )
+)
+pnputil /add-driver S:\woa\bt\mtk6631b.inf /install
+pnputil /scan-devices
+timeout /t 2 >nul
+echo.
+echo === BT Status ===
+onyxbt status
+echo.
+echo === BT Log ===
+onyxbt log
+EOF
+  deploy_file "$TMP_BBAT" "/b.bat"
+  printf '@onyxbt status\r\n@echo.\r\n@onyxbt log\r\n' > "$TMP_BBAT"
+  deploy_file "$TMP_BBAT" "/btl.bat"
+  rm -f "$TMP_BBAT"
+  "$FB" oem run:"fatls mmc 1:1 /woa/bt"
 fi
 
 echo "=== Verifying /woa/ on mmc 1:1 ==="
