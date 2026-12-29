@@ -413,6 +413,7 @@ static int do_connect(HANDLE h, const char *ssid, const char *psk)
     }
     if (!st.Connected) {
         fprintf(stderr, "Timed out waiting for 802.11 association!\n");
+        do_log(h);
         return 1;
     }
     printf("Associated with %02X:%02X:%02X:%02X:%02X:%02X on ch %u!\n",

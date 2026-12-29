@@ -831,6 +831,35 @@ static NTSTATUS onyx_ioctl_connect(struct ONYX_ADAPTER *pAd, const ONYX_CONNECT_
     kalIoctl(g, wlanoidSetAuthMode, &authMode, sizeof(authMode), FALSE, FALSE, TRUE, &qlen);
     kalIoctl(g, wlanoidSetEncryptionStatus, &encStatus, sizeof(encStatus), FALSE, FALSE, TRUE, &qlen);
 
+    {
+        uint8_t bssIdx = (g->prAdapter && g->prAdapter->prAisBssInfo[0])
+                             ? g->prAdapter->prAisBssInfo[0]->ucBssIndex : 0;
+        struct CONNECTION_SETTINGS *prConn = aisGetConnSettings(g->prAdapter, bssIdx);
+        if (prConn) {
+            if (req->UseWpa2) {
+                uint32_t grpSuite = (g->rWpaInfo[0].u4CipherGroup == IW_AUTH_CIPHER_TKIP)
+                                        ? WLAN_CIPHER_SUITE_TKIP
+                                        : WLAN_CIPHER_SUITE_CCMP;
+                prConn->rRsnInfo.ucElemId = ELEM_ID_RSN;
+                prConn->rRsnInfo.u2Version = 1;
+                prConn->rRsnInfo.u4GroupKeyCipherSuite = grpSuite;
+                prConn->rRsnInfo.u4PairwiseKeyCipherSuiteCount = 1;
+                prConn->rRsnInfo.au4PairwiseKeyCipherSuite[0] = WLAN_CIPHER_SUITE_CCMP;
+                prConn->rRsnInfo.u4AuthKeyMgtSuiteCount = 1;
+                prConn->rRsnInfo.au4AuthKeyMgtSuite[0] = WLAN_AKM_SUITE_PSK;
+                prConn->rRsnInfo.u2RsnCap = 0;
+                prConn->rRsnInfo.fgRsnCapPresent = TRUE;
+            } else {
+                prConn->rRsnInfo.u4GroupKeyCipherSuite = 0;
+                prConn->rRsnInfo.u4PairwiseKeyCipherSuiteCount = 0;
+                prConn->rRsnInfo.au4PairwiseKeyCipherSuite[0] = 0;
+                prConn->rRsnInfo.u4AuthKeyMgtSuiteCount = 0;
+                prConn->rRsnInfo.au4AuthKeyMgtSuite[0] = 0;
+                prConn->rRsnInfo.fgRsnCapPresent = FALSE;
+            }
+        }
+    }
+
     RtlZeroMemory(&rConn, sizeof(rConn));
     rConn.ucBssIdx = (g->prAdapter && g->prAdapter->prAisBssInfo[0])
                          ? g->prAdapter->prAisBssInfo[0]->ucBssIndex : 0;
