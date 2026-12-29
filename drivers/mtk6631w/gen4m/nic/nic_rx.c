@@ -1168,7 +1168,7 @@ void nicRxProcessPktWithoutReorder(IN struct ADAPTER
 		prRxPriv->fgProtected =
 			(prSwRfb->ucSecMode != CIPHER_SUITE_NONE ||
 			 (prSwRfb->prRxStatusGroup4 &&
-			  (prSwRfb->prRxStatusGroup4->u2FrameCtrl &
+			  (prSwRfb->prRxStatusGroup4->u2FrameCtl &
 			   MASK_FC_PROTECTED_FRAME))) ? 1 : 0;
 	}
 	if (kalProcessRxPacket(prAdapter->prGlueInfo,

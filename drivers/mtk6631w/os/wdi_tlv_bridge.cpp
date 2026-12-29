@@ -72,6 +72,22 @@ extern "C" void WdiTlvFree(uint8_t *buf)
     if (buf) FreeGenerated(buf);
 }
 
+static inline WDI_ALGO_PAIRS make_algo_pair(WDI_AUTH_ALGORITHM a, WDI_CIPHER_ALGORITHM c)
+{
+    WDI_ALGO_PAIRS p;
+    p.AuthAlgorithm   = a;
+    p.CipherAlgorithm = c;
+    return p;
+}
+
+static inline WDI_DATA_RATE_LIST make_data_rate(UINT8 flag, UINT16 val)
+{
+    WDI_DATA_RATE_LIST r;
+    r.DataRateFlag  = flag;
+    r.DataRateValue = val;
+    return r;
+}
+
 /* -------------------------------------------------------------------------
  * Generators (FromIhv: driver -> wdiwifi.sys)
  * ------------------------------------------------------------------------- */
@@ -89,31 +105,31 @@ extern "C" NDIS_STATUS WdiTlvGenAdapterCapabilities(
     static CHAR fwVer[] = "MT6631-Onyx-2.0";
 
     /* Unicast & Multicast Data Auth/Cipher Pairs */
-    static WDI_ALGO_PAIRS unicastPairs[] = {
-        { WDI_AUTH_ALGO_80211_OPEN,       WDI_CIPHER_ALGO_NONE },
-        { WDI_AUTH_ALGO_80211_OPEN,       WDI_CIPHER_ALGO_WEP40 },
-        { WDI_AUTH_ALGO_80211_OPEN,       WDI_CIPHER_ALGO_WEP104 },
-        { WDI_AUTH_ALGO_80211_SHARED_KEY, WDI_CIPHER_ALGO_WEP40 },
-        { WDI_AUTH_ALGO_80211_SHARED_KEY, WDI_CIPHER_ALGO_WEP104 },
-        { WDI_AUTH_ALGO_WPA_PSK,          WDI_CIPHER_ALGO_TKIP },
-        { WDI_AUTH_ALGO_WPA_PSK,          WDI_CIPHER_ALGO_CCMP },
-        { WDI_AUTH_ALGO_RSNA_PSK,         WDI_CIPHER_ALGO_TKIP },
-        { WDI_AUTH_ALGO_RSNA_PSK,         WDI_CIPHER_ALGO_CCMP },
-        { WDI_AUTH_ALGO_RSNA,             WDI_CIPHER_ALGO_TKIP },
-        { WDI_AUTH_ALGO_RSNA,             WDI_CIPHER_ALGO_CCMP },
+    WDI_ALGO_PAIRS unicastPairs[] = {
+        make_algo_pair(WDI_AUTH_ALGO_80211_OPEN,       WDI_CIPHER_ALGO_NONE),
+        make_algo_pair(WDI_AUTH_ALGO_80211_OPEN,       WDI_CIPHER_ALGO_WEP40),
+        make_algo_pair(WDI_AUTH_ALGO_80211_OPEN,       WDI_CIPHER_ALGO_WEP104),
+        make_algo_pair(WDI_AUTH_ALGO_80211_SHARED_KEY, WDI_CIPHER_ALGO_WEP40),
+        make_algo_pair(WDI_AUTH_ALGO_80211_SHARED_KEY, WDI_CIPHER_ALGO_WEP104),
+        make_algo_pair(WDI_AUTH_ALGO_WPA_PSK,          WDI_CIPHER_ALGO_TKIP),
+        make_algo_pair(WDI_AUTH_ALGO_WPA_PSK,          WDI_CIPHER_ALGO_CCMP),
+        make_algo_pair(WDI_AUTH_ALGO_RSNA_PSK,         WDI_CIPHER_ALGO_TKIP),
+        make_algo_pair(WDI_AUTH_ALGO_RSNA_PSK,         WDI_CIPHER_ALGO_CCMP),
+        make_algo_pair(WDI_AUTH_ALGO_RSNA,             WDI_CIPHER_ALGO_TKIP),
+        make_algo_pair(WDI_AUTH_ALGO_RSNA,             WDI_CIPHER_ALGO_CCMP),
     };
-    static WDI_ALGO_PAIRS mcastPairs[] = {
-        { WDI_AUTH_ALGO_80211_OPEN,       WDI_CIPHER_ALGO_NONE },
-        { WDI_AUTH_ALGO_80211_OPEN,       WDI_CIPHER_ALGO_WEP40 },
-        { WDI_AUTH_ALGO_80211_OPEN,       WDI_CIPHER_ALGO_WEP104 },
-        { WDI_AUTH_ALGO_80211_SHARED_KEY, WDI_CIPHER_ALGO_WEP40 },
-        { WDI_AUTH_ALGO_80211_SHARED_KEY, WDI_CIPHER_ALGO_WEP104 },
-        { WDI_AUTH_ALGO_WPA_PSK,          WDI_CIPHER_ALGO_TKIP },
-        { WDI_AUTH_ALGO_WPA_PSK,          WDI_CIPHER_ALGO_CCMP },
-        { WDI_AUTH_ALGO_RSNA_PSK,         WDI_CIPHER_ALGO_TKIP },
-        { WDI_AUTH_ALGO_RSNA_PSK,         WDI_CIPHER_ALGO_CCMP },
-        { WDI_AUTH_ALGO_RSNA,             WDI_CIPHER_ALGO_TKIP },
-        { WDI_AUTH_ALGO_RSNA,             WDI_CIPHER_ALGO_CCMP },
+    WDI_ALGO_PAIRS mcastPairs[] = {
+        make_algo_pair(WDI_AUTH_ALGO_80211_OPEN,       WDI_CIPHER_ALGO_NONE),
+        make_algo_pair(WDI_AUTH_ALGO_80211_OPEN,       WDI_CIPHER_ALGO_WEP40),
+        make_algo_pair(WDI_AUTH_ALGO_80211_OPEN,       WDI_CIPHER_ALGO_WEP104),
+        make_algo_pair(WDI_AUTH_ALGO_80211_SHARED_KEY, WDI_CIPHER_ALGO_WEP40),
+        make_algo_pair(WDI_AUTH_ALGO_80211_SHARED_KEY, WDI_CIPHER_ALGO_WEP104),
+        make_algo_pair(WDI_AUTH_ALGO_WPA_PSK,          WDI_CIPHER_ALGO_TKIP),
+        make_algo_pair(WDI_AUTH_ALGO_WPA_PSK,          WDI_CIPHER_ALGO_CCMP),
+        make_algo_pair(WDI_AUTH_ALGO_RSNA_PSK,         WDI_CIPHER_ALGO_TKIP),
+        make_algo_pair(WDI_AUTH_ALGO_RSNA_PSK,         WDI_CIPHER_ALGO_CCMP),
+        make_algo_pair(WDI_AUTH_ALGO_RSNA,             WDI_CIPHER_ALGO_TKIP),
+        make_algo_pair(WDI_AUTH_ALGO_RSNA,             WDI_CIPHER_ALGO_CCMP),
     };
 
     /* 2.4 GHz & 5 GHz Band Tables */
@@ -145,16 +161,21 @@ extern "C" NDIS_STATUS WdiTlvGenAdapterCapabilities(
 
     /* PHY Info Tables */
     static UINT32 txPowerLevels[] = { 100 };
-    static WDI_DATA_RATE_ENTRY rates11b[] = {
-        { 0, 2 }, { 0, 4 }, { 0, 11 }, { 0, 22 }
+    WDI_DATA_RATE_LIST rates11b[] = {
+        make_data_rate(0, 2), make_data_rate(0, 4),
+        make_data_rate(0, 11), make_data_rate(0, 22)
     };
-    static WDI_DATA_RATE_ENTRY rates11g[] = {
-        { 0, 12 }, { 0, 18 }, { 0, 24 }, { 0, 36 },
-        { 0, 48 }, { 0, 72 }, { 0, 96 }, { 0, 108 }
+    WDI_DATA_RATE_LIST rates11g[] = {
+        make_data_rate(0, 12), make_data_rate(0, 18),
+        make_data_rate(0, 24), make_data_rate(0, 36),
+        make_data_rate(0, 48), make_data_rate(0, 72),
+        make_data_rate(0, 96), make_data_rate(0, 108)
     };
-    static WDI_DATA_RATE_ENTRY ratesHt[] = {
-        { 0, 13 }, { 0, 26 }, { 0, 39 }, { 0, 52 },
-        { 0, 78 }, { 0, 104 }, { 0, 117 }, { 0, 130 }
+    WDI_DATA_RATE_LIST ratesHt[] = {
+        make_data_rate(0, 13), make_data_rate(0, 26),
+        make_data_rate(0, 39), make_data_rate(0, 52),
+        make_data_rate(0, 78), make_data_rate(0, 104),
+        make_data_rate(0, 117), make_data_rate(0, 130)
     };
 
     WDI_BAND_INFO_CONTAINER bands[2];

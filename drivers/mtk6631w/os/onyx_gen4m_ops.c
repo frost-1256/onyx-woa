@@ -601,7 +601,6 @@ NTSTATUS onyx_gen4m_add_key(struct ONYX_ADAPTER *pAd, const ONYX_WDI_KEY_PARAMS 
         rKey.u4KeyIndex = (key->KeyId & 0xFFU);
     }
     if (key->HasRsc) {
-        rKey.u4KeyIndex |= IS_KEY_RSC_SPECIFIED;
         RtlCopyMemory(&rKey.rKeyRSC, key->Rsc, 8);
     }
 

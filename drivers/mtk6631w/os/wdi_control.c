@@ -1365,7 +1365,6 @@ static NDIS_STATUS WdiOidRequest(NDIS_HANDLE MiniportAdapterContext, PNDIS_OID_R
     case OID_WDI_SET_TCP_OFFLOAD_PARAMETERS:
     case OID_WDI_SET_ENCAPSULATION_OFFLOAD:
     case OID_WDI_SET_END_DWELL_TIME:
-    case OID_WDI_SET_LOCATION_PRIVACY:
     case OID_WDI_SET_ADD_WOL_PATTERN:
     case OID_WDI_SET_REMOVE_WOL_PATTERN:
     case OID_WDI_SET_ADD_PM_PROTOCOL_OFFLOAD:
@@ -1416,6 +1415,10 @@ static NTSTATUS OnyxDeviceIoControl(PDEVICE_OBJECT DevObj, PIRP Irp)
     }
     case IOCTL_ONYX_WIFI_PREV_LOG: {
         written = onyx_prev_log_read((char *)buf, outLen);
+        break;
+    }
+    case IOCTL_ONYX_WIFI_SCAN_START: {
+        st = onyx_gen4m_scan(pAd, NULL);
         break;
     }
     case IOCTL_ONYX_WIFI_SCAN_GET: {

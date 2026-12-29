@@ -86,27 +86,10 @@ jobs:
           if-no-files-found: error
 
   mtk6631b:
-    name: mtk6631b (ARM64, test-signed) + WDI SDK probe
+    name: mtk6631b (ARM64, test-signed)
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-
-      - name: Probe remaining 4 WDI structs
-        shell: pwsh
-        run: |
-          $kits = 'C:\Program Files (x86)\Windows Kits\10'
-          $tlvg = Join-Path $kits "Include\$env:WDK_VERSION\km\wlan\1.0\TlvGenerated_.hpp"
-          $wt   = Join-Path $kits "Include\$env:WDK_VERSION\km\wditypes.hpp"
-          $lines = Get-Content $tlvg
-          foreach ($n in @('_WDI_CREATE_PORT_COMPLETE_STRUCT','_WDI_SCAN_MODE','_WDI_CIPHER_KEY_TYPE_STRUCT','_WDI_DATA_RATE_LIST','_WDI_CIPHER_ALGORITHM')) {
-            foreach ($f in @($tlvg, $wt)) {
-              $m = Select-String -Path $f -Pattern "(typedef struct|typedef enum|typedef .*)\s+$n\b|WDI_DATA_RATE_LIST" | Select-Object -First 1
-              if ($m) {
-                Write-Host "--- $n ($($f.Split('\')[-1]):$($m.LineNumber)) ---"
-                Get-Content $f | Select-Object -Skip ($m.LineNumber - 1) -First 28
-              }
-            }
-          }
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
