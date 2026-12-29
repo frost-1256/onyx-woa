@@ -117,9 +117,10 @@ typedef struct _FDO_CONTEXT {
     ULONG           CurIer;
 
     /* STP protocol state (protected by StpLock) */
-    UCHAR           TxSeq;
-    UCHAR           TxAck;
-    UCHAR           PeerAck;
+    UCHAR           TxSeq;          /* next outbound seq to transmit (0..7) */
+    UCHAR           TxAck;          /* last ACKed peer rxseq (per stp_core.c:631, init 7) */
+    UCHAR           ExpectedRxSeq;  /* next expected peer rxseq = (TxAck + 1) & 7 */
+    UCHAR           PeerAck;        /* last txseq ACKed by peer = (TxSeq - 1) & 7 when idle */
     STP_TX_SLOT     TxSlots[8];
 
     /* Pending outbound H:4 packets waiting for STP TX window */
@@ -274,7 +275,7 @@ static VOID btif_prime_tx_locked(PFDO_CONTEXT fdo)
     while (fdo->TxTail != fdo->TxHead && pushed < 16U) {
         if ((btif_rd(fdo, BTIF_LSR) & (BTIF_LSR_THRE | BTIF_LSR_TEMT)) == 0U)
             break;
-        btif_wr(fdo, BTIF_THR, fdo->TxRing[fdo->TxTail]);
+        WRITE_REGISTER_UCHAR((volatile UCHAR *)(fdo->BtifVa + BTIF_THR), fdo->TxRing[fdo->TxTail]);
         fdo->TxTail = (fdo->TxTail + 1U) & BYTE_RING_MASK;
         pushed++;
         InterlockedIncrement(&fdo->TxBytes);
@@ -357,7 +358,8 @@ static VOID stp_emit_slot_locked(PFDO_CONTEXT fdo, UCHAR seq)
 static VOID stp_drain_tx_pending_locked(PFDO_CONTEXT fdo)
 {
     while (fdo->TxPendCount > 0) {
-        ULONG inFlight = (ULONG)((fdo->TxSeq - fdo->PeerAck) & 7U);
+        UCHAR oldestUnacked = (UCHAR)((fdo->PeerAck + 1U) & 7U);
+        ULONG inFlight = (ULONG)((fdo->TxSeq - oldestUnacked) & 7U);
         if (fdo->FullMode && inFlight >= STP_TX_WINDOW)
             break;
 
@@ -553,13 +555,15 @@ static VOID h4_push_bytes_locked(PFDO_CONTEXT fdo, const UCHAR *data, ULONG len)
 static VOID stp_advance_peer_ack_locked(PFDO_CONTEXT fdo, UCHAR peerAck)
 {
     UCHAR ack = peerAck & 7U;
+    /* peerAck is the LAST txseq received by peer (stp_core.c). Free (PeerAck+1)..ack inclusive. */
     while (fdo->PeerAck != ack) {
-        if (!fdo->TxSlots[fdo->PeerAck].InUse) {
+        UCHAR next = (UCHAR)((fdo->PeerAck + 1U) & 7U);
+        if (!fdo->TxSlots[next].InUse) {
             fdo->PeerAck = ack;
             break;
         }
-        fdo->TxSlots[fdo->PeerAck].InUse = FALSE;
-        fdo->PeerAck = (UCHAR)((fdo->PeerAck + 1U) & 7U);
+        fdo->TxSlots[next].InUse = FALSE;
+        fdo->PeerAck = next;
     }
     stp_drain_tx_pending_locked(fdo);
 }
@@ -636,15 +640,21 @@ static VOID stp_feed_rx_byte_locked(PFDO_CONTEXT fdo, UCHAR b)
             }
         }
 
-        InterlockedIncrement(&fdo->StpRxFrames);
+        LONG frmNum = InterlockedIncrement(&fdo->StpRxFrames);
+        if (frmNum <= 6) {
+            bt_log("STP RX #%ld: type=%u seq=%u ack=%u len=%u exp=%u\n",
+                   frmNum, fdo->RxType, (fdo->RxHdr[0] >> 3) & 7U,
+                   fdo->RxHdr[0] & 7U, fdo->RxLen, fdo->ExpectedRxSeq);
+        }
 
         if (fdo->FullMode && (fdo->RxType == STP_TASK_BT || fdo->RxType == STP_TASK_WMT)) {
             UCHAR rxseq = (UCHAR)((fdo->RxHdr[0] >> 3) & 7U);
-            if (rxseq != (fdo->TxAck & 7U)) {
+            if (rxseq != (fdo->ExpectedRxSeq & 7U)) {
                 stp_send_ack_locked(fdo);
                 break;
             }
-            fdo->TxAck = (UCHAR)((rxseq + 1U) & 7U);
+            fdo->TxAck = rxseq;
+            fdo->ExpectedRxSeq = (UCHAR)((rxseq + 1U) & 7U);
             stp_send_ack_locked(fdo);
         }
 
@@ -745,8 +755,9 @@ static VOID EvtRetxTimer(WDFTIMER Timer)
 
     KeQuerySystemTime(&now);
     WdfSpinLockAcquire(fdo->StpLock);
-    if (fdo->PeerAck != fdo->TxSeq) {
-        UCHAR s = fdo->PeerAck & 7U;
+    UCHAR oldestUnacked = (UCHAR)((fdo->PeerAck + 1U) & 7U);
+    if (oldestUnacked != fdo->TxSeq) {
+        UCHAR s = oldestUnacked & 7U;
         if (fdo->TxSlots[s].InUse &&
             (now.QuadPart - fdo->TxSlots[s].LastSendTime.QuadPart) >= STP_RETX_TICKS) {
             /* Retransmit oldest unacked STP frame */
@@ -1013,12 +1024,13 @@ static NTSTATUS EvtDevicePrepareHardware(
     }
 
     /* Read EL2 hv_connsys STP handoff state */
-    fdo->FullMode = TRUE;
-    fdo->BtReady  = FALSE;
-    fdo->BtBootRc = -1;
-    fdo->TxSeq = 0;
-    fdo->TxAck = 0;
-    fdo->PeerAck = 0;
+    fdo->FullMode      = TRUE;
+    fdo->BtReady       = FALSE;
+    fdo->BtBootRc      = -1;
+    fdo->TxSeq         = 0;
+    fdo->TxAck         = 7;
+    fdo->ExpectedRxSeq = 0;
+    fdo->PeerAck       = 7;
 
     if (fdo->BtstVa) {
         ULONG magic = READ_REGISTER_ULONG((volatile ULONG *)(fdo->BtstVa + BTST_OFF_MAGIC));
@@ -1027,13 +1039,14 @@ static NTSTATUS EvtDevicePrepareHardware(
         ULONG adie  = READ_REGISTER_ULONG((volatile ULONG *)(fdo->BtstVa + BTST_OFF_ADIE));
         bt_log("  BTST magic=0x%08x flags=0x%08x rc=%d adie=0x%04x\n", magic, flags, btrc, adie);
         if (magic == BTST_MAGIC) {
-            fdo->FullMode = ((flags >> 24) & 1U) ? TRUE : FALSE;
-            fdo->BtReady  = ((flags >> 16) & 1U) ? TRUE : FALSE;
-            fdo->TxSeq    = (UCHAR)((flags >> 8) & 7U);
-            fdo->TxAck    = (UCHAR)(flags & 7U);
-            fdo->PeerAck  = fdo->TxSeq;
-            fdo->BtBootRc = btrc;
-            fdo->AdieId   = adie;
+            fdo->FullMode      = ((flags >> 24) & 1U) ? TRUE : FALSE;
+            fdo->BtReady       = ((flags >> 16) & 1U) ? TRUE : FALSE;
+            fdo->TxSeq         = (UCHAR)((flags >> 8) & 7U);
+            fdo->TxAck         = (UCHAR)(flags & 7U);
+            fdo->ExpectedRxSeq = (UCHAR)((fdo->TxAck + 1U) & 7U);
+            fdo->PeerAck       = (UCHAR)((fdo->TxSeq + 7U) & 7U);
+            fdo->BtBootRc      = btrc;
+            fdo->AdieId        = adie;
         }
     }
 

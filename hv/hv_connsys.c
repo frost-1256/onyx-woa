@@ -122,7 +122,8 @@ static struct {
     uint32_t dbg_info;
     uint32_t full_mode;
     uint8_t  txseq;
-    uint8_t  txack;
+    uint8_t  txack;          /* last ACKed peer rxseq (init 7 per stp_core.c:631) */
+    uint8_t  expected_rxseq; /* next expected peer rxseq (init 0 per stp_core.c:634) */
     uint8_t  rxbuf[256];
 } cn;
 
@@ -312,15 +313,17 @@ static int stp_recv_pkt(uint8_t want_task, uint8_t *out, uint32_t max_len, uint3
         }
         if (!btif_rx_byte(&trl[0], 200U) || !btif_rx_byte(&trl[1], 200U)) return -1;
 
-        /* Only ACK/advance txack on real sequenced data tasks (BT=0, WMT=4; not FW log=5/INFO=6) */
+        /* Only ACK/advance txack on real sequenced data tasks (BT=0, WMT=4; not FW log=5/INFO=6).
+         * Per stp_core.c:1338-1343, txack is the LAST received seq (NOT seq+1), while expected_rxseq is seq+1. */
         if (cn.full_mode && (type == STP_TASK_BT || type == STP_TASK_WMT)) {
             uint8_t rxseq = (uint8_t)((hdr[0] >> 3) & 7U);
-            if (rxseq != (cn.txack & 7U)) {
-                /* Duplicate/retransmitted frame: re-ACK current txack and keep waiting */
+            if (rxseq != (cn.expected_rxseq & 7U)) {
+                /* Duplicate/retransmitted frame: re-ACK last valid txack and keep waiting */
                 stp_send_ack();
                 continue;
             }
-            cn.txack = (uint8_t)((rxseq + 1U) & 7U);
+            cn.txack = rxseq;
+            cn.expected_rxseq = (uint8_t)((rxseq + 1U) & 7U);
             stp_send_ack();
         }
         if (type == want_task) {
@@ -539,7 +542,8 @@ static int connsys_wmt_init(const struct connsys_fw_stage *st, uint64_t stage_pa
 
     cn.full_mode = 1U;
     cn.txseq = 0U;
-    cn.txack = 0U;
+    cn.txack = 7U;
+    cn.expected_rxseq = 0U;
     mdelay(10U);
 
     if (wmt_cmd_expect(qstp_cmd, sizeof(qstp_cmd), qstp_evt, sizeof(qstp_evt), NULL, 0, 1000U) < 0)
