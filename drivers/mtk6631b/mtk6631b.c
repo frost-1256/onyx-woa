@@ -864,8 +864,8 @@ static VOID EvtPdoIoDeviceControl(
             return;
         }
         UCHAR ptype = (inLen >= sizeof(BTHX_HCI_PACKET_TYPE))
-                          ? (UCHAR)(*(PBTHX_HCI_PACKET_TYPE)inBuf)
-                          : *(PUCHAR)inBuf;
+                          ? (UCHAR)(*(const BTHX_HCI_PACKET_TYPE *)inBuf)
+                          : *(const UCHAR *)inBuf;
 
         WDFQUEUE targetQ = NULL;
         if (ptype == HciPacketEvent)        targetQ = fdo->ReadEventQueue;

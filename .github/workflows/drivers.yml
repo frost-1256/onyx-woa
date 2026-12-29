@@ -95,19 +95,71 @@ jobs:
         shell: pwsh
         run: |
           $kits = 'C:\Program Files (x86)\Windows Kits\10'
-          Write-Host "=== WDI headers ==="
-          Get-ChildItem "$kits\Include\$env:WDK_VERSION" -Recurse -Include "*wdi*","*tlv*" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
-          Write-Host "=== WDI libs (arm64) ==="
-          Get-ChildItem "$kits\Lib\$env:WDK_VERSION" -Recurse -Include "*wdi*","*tlv*" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'arm64' } | Select-Object -ExpandProperty FullName
-          $dot11 = Join-Path $kits "Include\$env:WDK_VERSION\km\dot11wdi.h"
-          if (Test-Path $dot11) {
-            Write-Host "=== dot11wdi.h WDI_VERSION & characteristics ==="
-            Select-String -Path $dot11 -Pattern "define WDI_VERSION_|NdisMRegisterWdiMiniportDriver|struct _NDIS_MINIPORT_DRIVER_WDI_CHARACTERISTICS" -Context 0,3 | Select-Object -First 30
+          $inc  = Join-Path $kits "Include\$env:WDK_VERSION\km"
+          $dot11 = Join-Path $inc "dot11wdi.h"
+          $tlv1  = Join-Path $inc "wlan\1.0\TlvGeneratorParser.hpp"
+          $tlvg  = Join-Path $inc "wlan\1.0\TlvGenerated_.hpp"
+          $wt    = Join-Path $inc "wditypes.hpp"
+
+          Write-Host "=== dot11wdi.h structs/prototypes ==="
+          function Dump-Block($file, $pattern, $lines) {
+            $m = Select-String -Path $file -Pattern $pattern | Select-Object -First 1
+            if ($m) {
+              Write-Host "--- $pattern ($($file.Split('\')[-1]):$($m.LineNumber)) ---"
+              Get-Content $file | Select-Object -Skip ($m.LineNumber - 1) -First $lines
+            }
           }
-          $tlv = Get-ChildItem "$kits\Include\$env:WDK_VERSION" -Recurse -Filter "TlvGeneratorParser.hpp" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-          if ($tlv) {
-            Write-Host "=== TlvGeneratorParser.hpp sample ==="
-            Select-String -Path $tlv -Pattern "GenerateWdiGetAdapterCapabilities|ParseWdiTaskScan|GenerateWdiIndicationBssEntryList|ParseWdiTaskConnect|GenerateWdiIndicationAssociationResult|ParseWdiSetAddCipherKeys|GenerateWdiTaskCreatePort" | Select-Object -First 40
+          Dump-Block $dot11 'struct _NDIS_MINIPORT_DRIVER_WDI_CHARACTERISTICS' 40
+          Dump-Block $dot11 'struct _NDIS_MINIPORT_WDI_DATA_HANDLERS' 45
+          Dump-Block $dot11 'struct _WDI_INIT_PARAMETERS' 20
+          Dump-Block $dot11 'struct _WDI_TX_METADATA' 30
+          Dump-Block $dot11 'struct _WDI_RX_METADATA' 30
+          Dump-Block $dot11 'struct _WDI_FRAME_METADATA' 25
+          Dump-Block $dot11 'struct _WDI_MESSAGE_HEADER' 20
+          Dump-Block $dot11 'struct _NDIS_WDI_INIT_PARAMETERS' 25
+          Dump-Block $dot11 'typedef struct _WDI_DATA_API' 30
+          Dump-Block $dot11 'typedef struct _NDIS_WDI_DATA_API' 35
+          Dump-Block $dot11 'NdisMRegisterWdiMiniportDriver\(' 15
+          Dump-Block $dot11 'NdisMOpenAdapterComplete' 15
+          Dump-Block $dot11 'MINIPORT_WDI_OPEN_ADAPTER' 20
+          Dump-Block $dot11 'MINIPORT_WDI_START_OPERATION' 15
+          Dump-Block $dot11 'MINIPORT_WDI_TAL_TXRX_INITIALIZE' 15
+          Dump-Block $dot11 'MINIPORT_WDI_ALLOCATE_ADAPTER' 15
+
+          Write-Host "=== TlvGeneratorParser.hpp ==="
+          Get-Content $tlv1 | Select-Object -First 120
+
+          Write-Host "=== TlvGenerated_.hpp prototypes ==="
+          Select-String -Path $tlvg -Pattern "(Generate|Parse)Wdi(GetAdapterCapabilities|TaskOpen|TaskClose|TaskCreatePort|TaskDeletePort|TaskScan|TaskConnect|TaskDisconnect|TaskSetRadioState|TaskDot11Reset|TaskSetPowerState|SetAddCipherKeys|SetDeleteCipherKeys|SetDefaultKeyId|SetPrivacyExemptionList|SetMulticastList|SetPacketFilter|SetPowerState|SetStationConfiguration|GetStatistics|IndicationBssEntryList|IndicationAssociationResult|IndicationLinkStateChange|IndicationDisassociation|IndicationRadioStatus|IndicationScanComplete|IndicationConnectComplete|IndicationDisconnectComplete|IndicationOpenComplete|IndicationCloseComplete|IndicationCreatePortComplete|IndicationDeletePortComplete|IndicationSetRadioStateComplete|IndicationDot11ResetComplete)" -Context 0,5 |
+            ForEach-Object { "$($_.LineNumber): $($_.Line)`n$($_.Context.PostContext -join "`n")" }
+
+          Write-Host "=== wditypes.hpp key containers ==="
+          foreach ($p in @(
+            'struct WDI_GET_ADAPTER_CAPABILITIES_PARAMETERS',
+            'struct WDI_TASK_CREATE_PORT_PARAMETERS',
+            'struct WDI_TASK_SCAN_PARAMETERS',
+            'struct WDI_INDICATION_BSS_ENTRY_LIST_PARAMETERS',
+            'struct WDI_BSS_ENTRY_CONTAINER',
+            'struct WDI_TASK_CONNECT_PARAMETERS',
+            'struct WDI_CONNECT_PARAMETERS_CONTAINER',
+            'struct WDI_INDICATION_ASSOCIATION_RESULT_PARAMETERS',
+            'struct WDI_ASSOCIATION_RESULT_CONTAINER',
+            'struct WDI_INDICATION_LINK_STATE_CHANGE_PARAMETERS',
+            'struct WDI_LINK_STATE_CHANGE_PARAMETERS',
+            'struct WDI_SET_ADD_CIPHER_KEYS_PARAMETERS',
+            'struct WDI_SET_DELETE_CIPHER_KEYS_PARAMETERS',
+            'struct WDI_SET_PRIVACY_EXEMPTION_LIST_PARAMETERS',
+            'struct WDI_TASK_DISCONNECT_PARAMETERS',
+            'struct WDI_INDICATION_DISASSOCIATION_PARAMETERS',
+            'struct WDI_TASK_SET_RADIO_STATE_PARAMETERS',
+            'struct WDI_INDICATION_RADIO_STATUS_PARAMETERS',
+            'struct WDI_TASK_DOT11_RESET_PARAMETERS',
+            'struct WDI_INTERFACE_ATTRIBUTES_CONTAINER',
+            'struct WDI_STATION_ATTRIBUTES_CONTAINER',
+            'struct WDI_BAND_INFO_CONTAINER',
+            'struct WDI_PHY_INFO_CONTAINER'
+          )) {
+            Dump-Block $wt $p 28
           }
 
       - name: Set up MSBuild
