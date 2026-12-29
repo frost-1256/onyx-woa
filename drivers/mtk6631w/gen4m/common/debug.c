@@ -80,38 +80,53 @@ static struct CMD_TRACE_ENTRY *gprCmdTraceEntry;
 void wlanDebugTC4Init(void)
 {
 	/* debug for command/tc4 resource begin */
-	gprTcReleaseTraceBuffer =
-		kalMemAlloc(TC_RELEASE_TRACE_BUF_MAX_NUM * sizeof(
-				    struct TC_RES_RELEASE_ENTRY), PHY_MEM_TYPE);
-	kalMemZero(gprTcReleaseTraceBuffer,
-		   TC_RELEASE_TRACE_BUF_MAX_NUM * sizeof(struct
-				   TC_RES_RELEASE_ENTRY));
-	gprCmdTraceEntry = kalMemAlloc(TXED_CMD_TRACE_BUF_MAX_NUM *
-				       sizeof(struct CMD_TRACE_ENTRY),
-					   PHY_MEM_TYPE);
-	kalMemZero(gprCmdTraceEntry,
-		   TXED_CMD_TRACE_BUF_MAX_NUM * sizeof(struct
-				   CMD_TRACE_ENTRY));
+	if (!gprTcReleaseTraceBuffer) {
+		gprTcReleaseTraceBuffer =
+			kalMemAlloc(TC_RELEASE_TRACE_BUF_MAX_NUM * sizeof(
+					    struct TC_RES_RELEASE_ENTRY), PHY_MEM_TYPE);
+		if (gprTcReleaseTraceBuffer)
+			kalMemZero(gprTcReleaseTraceBuffer,
+				   TC_RELEASE_TRACE_BUF_MAX_NUM * sizeof(struct
+						   TC_RES_RELEASE_ENTRY));
+	}
+	if (!gprCmdTraceEntry) {
+		gprCmdTraceEntry = kalMemAlloc(TXED_CMD_TRACE_BUF_MAX_NUM *
+					       sizeof(struct CMD_TRACE_ENTRY),
+						   PHY_MEM_TYPE);
+		if (gprCmdTraceEntry)
+			kalMemZero(gprCmdTraceEntry,
+				   TXED_CMD_TRACE_BUF_MAX_NUM * sizeof(struct
+						   CMD_TRACE_ENTRY));
+	}
 	/* debug for command/tc4 resource end */
 }
 
 void wlanDebugTC4Uninit(void)
 {
 	/* debug for command/tc4 resource begin */
-	kalMemFree(gprTcReleaseTraceBuffer, PHY_MEM_TYPE,
-		   TC_RELEASE_TRACE_BUF_MAX_NUM * sizeof(struct
-				   TC_RES_RELEASE_ENTRY));
-	kalMemFree(gprCmdTraceEntry, PHY_MEM_TYPE,
-		   TXED_CMD_TRACE_BUF_MAX_NUM * sizeof(struct
-				   CMD_TRACE_ENTRY));
+	if (gprTcReleaseTraceBuffer) {
+		kalMemFree(gprTcReleaseTraceBuffer, PHY_MEM_TYPE,
+			   TC_RELEASE_TRACE_BUF_MAX_NUM * sizeof(struct
+					   TC_RES_RELEASE_ENTRY));
+		gprTcReleaseTraceBuffer = NULL;
+	}
+	if (gprCmdTraceEntry) {
+		kalMemFree(gprCmdTraceEntry, PHY_MEM_TYPE,
+			   TXED_CMD_TRACE_BUF_MAX_NUM * sizeof(struct
+					   CMD_TRACE_ENTRY));
+		gprCmdTraceEntry = NULL;
+	}
 	/* debug for command/tc4 resource end */
 }
 
 void wlanTraceTxCmd(struct CMD_INFO *prCmd)
 {
 	static uint16_t u2CurEntry;
-	struct CMD_TRACE_ENTRY *prCurCmd =
-			&gprCmdTraceEntry[u2CurEntry];
+	struct CMD_TRACE_ENTRY *prCurCmd;
+
+	if (!gprCmdTraceEntry || !prCmd)
+		return;
+	prCurCmd = &gprCmdTraceEntry[u2CurEntry];
 
 	prCurCmd->u8TxTime = sched_clock();
 	prCurCmd->eCmdType = prCmd->eCmdType;
@@ -144,8 +159,11 @@ void wlanTraceReleaseTcRes(struct ADAPTER *prAdapter,
 			   uint32_t u4TxRlsCnt, uint32_t u4Available)
 {
 	static uint16_t u2CurEntry;
-	struct TC_RES_RELEASE_ENTRY *prCurBuf =
-			&gprTcReleaseTraceBuffer[u2CurEntry];
+	struct TC_RES_RELEASE_ENTRY *prCurBuf;
+
+	if (!gprTcReleaseTraceBuffer)
+		return;
+	prCurBuf = &gprTcReleaseTraceBuffer[u2CurEntry];
 
 	prCurBuf->u8RelaseTime = sched_clock();
 	prCurBuf->u4Tc4RelCnt =  u4TxRlsCnt;
@@ -250,6 +268,8 @@ void wlanDumpTcResAndTxedCmd(uint8_t *pucBuf,
 
 void wlanWakeStaticsInit(void)
 {
+	if (gprWakeInfoStatics)
+		return;
 	gprWakeInfoStatics =
 		kalMemAlloc(WAKE_MAX_CMD_EVENT_NUM * sizeof(
 				    struct WAKE_INFO_T), PHY_MEM_TYPE);

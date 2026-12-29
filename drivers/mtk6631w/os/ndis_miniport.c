@@ -294,7 +294,13 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
         g->arNetInterfaceInfo[0].ucBssIndex = 0;
 
         pAd->InitStage = 20;
-        onyx_log_printf("STAGE 20: wlanAdapterCreate...\n");
+        onyx_log_printf("STAGE 20: wlanDebugTC4Init + wlanWakeStaticsInit + wlanAdapterCreate...\n");
+#if (CFG_SUPPORT_TRACE_TC4 == 1)
+        wlanDebugTC4Init();
+#endif
+#if (CFG_SUPPORT_STATISTICS == 1)
+        wlanWakeStaticsInit();
+#endif
         prAdapter = (struct ADAPTER *)wlanAdapterCreate(g);
         if (!prAdapter) {
             onyx_log_printf("INIT: wlanAdapterCreate failed\n");
@@ -375,11 +381,11 @@ static NTSTATUS onyx_start_gen4m(struct ONYX_ADAPTER *pAd, ULONG maxStage)
             onyx_log_printf("INIT: PsCreateSystemThread failed 0x%08x\n", (unsigned)st);
             return st;
         }
+        wlanAcquirePowerControl(prAdapter);
         pAd->IrqArmed = 1;
         halEnableInterrupt(prAdapter);
+        wlanReleasePowerControl(prAdapter);
     }
-
-    rlmDomainSendInfoToFirmware(prAdapter);
 
     {
         uint8_t mac[6] = { 0 };
