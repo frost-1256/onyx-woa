@@ -96,83 +96,58 @@ jobs:
         run: |
           $kits = 'C:\Program Files (x86)\Windows Kits\10'
           $inc  = Join-Path $kits "Include\$env:WDK_VERSION\km"
-          $dot11 = Join-Path $inc "dot11wdi.h"
-          $tlvg  = Join-Path $inc "wlan\1.0\TlvGenerated_.hpp"
-          $wt    = Join-Path $inc "wditypes.hpp"
+          $tlvg = Join-Path $inc "wlan\1.0\TlvGenerated_.hpp"
+          $aoe  = Join-Path $inc "wlan\1.0\arrayofelements.hpp"
+          if (-not (Test-Path $aoe)) { $aoe = (Get-ChildItem "$kits\Include\$env:WDK_VERSION" -Recurse -Filter "arrayofelements.hpp" | Select-Object -First 1).FullName }
+          Write-Host "=== arrayofelements.hpp ($aoe) ==="
+          if ($aoe) { Get-Content $aoe | Select-Object -First 100 }
 
-          Write-Host "=== dot11wdi.h tail (1290..end) ==="
-          Get-Content $dot11 | Select-Object -Skip 1289
-
-          Write-Host "=== TlvGenerated_.hpp top (1..160) ==="
-          Get-Content $tlvg | Select-Object -First 160
-
-          function Dump-Struct($file, $name) {
-            $m = Select-String -Path $file -Pattern "^\s*(typedef\s+)?struct\s+_?$name\b" | Select-Object -First 1
-            if ($m) {
-              Write-Host "--- $name ($($file.Split('\')[-1]):$($m.LineNumber)) ---"
-              $lines = Get-Content $file | Select-Object -Skip ($m.LineNumber - 1) -First 65
-              $depth = 0; $seen = $false
-              foreach ($l in $lines) {
-                Write-Host $l
-                if ($l -match '\{') { $depth += ([regex]::Matches($l, '\{')).Count; $seen = $true }
-                if ($l -match '\}') { $depth -= ([regex]::Matches($l, '\}')).Count }
-                if ($seen -and $depth -le 0 -and $l -match ';') { break }
-              }
+          $lines = Get-Content $tlvg
+          Write-Host "=== All typedef aliases for _CONTAINER in TlvGenerated_.hpp ==="
+          $wanted = @(
+            'WDI_BYTE_BLOB','WDI_PRIVATE_BYTE_BLOB','WDI_STRING_Z','WDI_SSID',
+            'WDI_COMMUNICATION_CAPABILITIES','WDI_INTERFACE_CAPABILITIES','WDI_STATION_CAPABILITIES',
+            'WDI_VIRTUALIZATION_CAPABILITIES','WDI_DATAPATH_CAPABILITIES','WDI_PM_CAPABILITIES',
+            'WDI_BAND_CAPABILITIES','WDI_PHY_CAPABILITIES','WDI_PORT_ATTRIBUTES',
+            'WDI_SCAN_PARAMETERS_CONTAINER','WDI_SCAN_DWELL_TIME','WDI_SIGNAL_INFO',
+            'WDI_CHANNEL_INFO','WDI_AGE_INFO','WDI_CONNECTION_SETTINGS',
+            'WDI_ASSOCIATION_RESULT_PARAMETERS','WDI_DISCONNECT_PARAMETERS',
+            'WDI_DISCONNECT_INDICATION_PARAMETERS','WDI_CIPHER_KEY_ID','WDI_CIPHER_KEY_TYPE_INFO',
+            'WDI_RECEIVE_SEQUENCE_COUNT','WDI_RADIO_STATUS','WDI_MAC_STATISTICS','WDI_PHY_STATISTICS',
+            'WDI_TASK_CREATE_PORT_PARAMETERS_CONTAINER','WDI_TASK_DELETE_PORT_PARAMETERS_CONTAINER',
+            'WDI_ALGO_PAIRS_LIST_CONTAINER','WDI_PHY_TYPE_LIST_CONTAINER','WDI_CHANNEL_MAPPING_CONTAINER',
+            'UINT32_LIST_CONTAINER','WDI_PHY_DATA_RATE_LIST_CONTAINER','WDI_CHANNEL_LIST_CONTAINER',
+            'WDI_AUTH_ALGORITHM_LIST_CONTAINER','WDI_CIPHER_ALGORITHM_LIST_CONTAINER',
+            'WDI_ADDRESS_LIST_CONTAINER','WDI_PRIVACY_EXEMPTION_LIST_CONTAINER',
+            'WDI_DOT11_RESET_PARAMETERS_CONTAINER'
+          )
+          $pat = ($wanted | ForEach-Object { [regex]::Escape($_) }) -join '|'
+          Select-String -Path $tlvg -Pattern "typedef .*($pat)" | ForEach-Object { "$($_.LineNumber): $($_.Line)" }
+          Write-Host "=== Struct bodies in TlvGenerated_.hpp ==="
+          $snames = @(
+            '_WDI_COMMUNICATION_CAPABILITIES','_WDI_INTERFACE_CAPABILITIES','_WDI_STATION_CAPABILITIES',
+            '_WDI_VIRTUALIZATION_CAPABILITIES','_WDI_DATAPATH_CAPABILITIES','_WDI_PM_CAPABILITIES',
+            '_WDI_BAND_CAPABILITIES','_WDI_PHY_CAPABILITIES','_WDI_PORT_ATTRIBUTES',
+            '_WDI_SCAN_MODE_PARAMETERS','_WDI_SCAN_PARAMETERS_STRUCT','_WDI_SCAN_DWELL_TIME',
+            '_WDI_BSS_ENTRY_SIGNAL_INFO','_WDI_SIGNAL_INFO','_WDI_BSS_ENTRY_CHANNEL_INFO','_WDI_CHANNEL_INFO',
+            '_WDI_BSS_ENTRY_AGE_INFO','_WDI_AGE_INFO','_WDI_CONNECTION_SETTINGS',
+            '_WDI_ASSOCIATION_RESULT_PARAMETERS','_WDI_DISCONNECT_PARAMETERS','_WDI_DISCONNECT_INDICATION',
+            '_WDI_CIPHER_KEY_ID','_WDI_CIPHER_KEY_TYPE_INFO','_WDI_RECEIVE_SEQUENCE_COUNT',
+            '_WDI_RADIO_STATE','_WDI_RADIO_STATUS','_WDI_MAC_STATISTICS','_WDI_PHY_STATISTICS',
+            '_WDI_SCAN_PARAMETERS_CONTAINER'
+          )
+          $spat = "typedef struct (" + (($snames | ForEach-Object { [regex]::Escape($_) }) -join '|') + ")"
+          Select-String -Path $tlvg -Pattern $spat | ForEach-Object {
+            $ln = $_.LineNumber
+            Write-Host "--- line $ln ---"
+            $depth = 0; $seen = $false
+            for ($i = $ln - 1; $i -lt [Math]::Min($lines.Count, $ln + 70); $i++) {
+              $l = $lines[$i]
+              Write-Host $l
+              if ($l -match '\{') { $depth += ([regex]::Matches($l, '\{')).Count; $seen = $true }
+              if ($l -match '\}') { $depth -= ([regex]::Matches($l, '\}')).Count }
+              if ($seen -and $depth -le 0 -and $l -match ';') { break }
             }
-          }
-
-          Write-Host "=== Leaf structs in TlvGenerated_.hpp & wditypes.hpp ==="
-          foreach ($s in @(
-            'WDI_BYTE_BLOB',
-            'WDI_PRIVATE_BYTE_BLOB',
-            'WDI_STRING_Z',
-            'WDI_SSID',
-            'WDI_COMMUNICATION_CAPABILITIES_CONTAINER',
-            'WDI_INTERFACE_CAPABILITIES_CONTAINER',
-            'WDI_STATION_CAPABILITIES_CONTAINER',
-            'WDI_ALGO_PAIRS_LIST_CONTAINER',
-            'WDI_ALGO_PAIRS',
-            'WDI_VIRTUALIZATION_CAPABILITIES_CONTAINER',
-            'WDI_DATAPATH_CAPABILITIES_CONTAINER',
-            'WDI_PM_CAPABILITIES_CONTAINER',
-            'WDI_BAND_CAPABILITIES_CONTAINER',
-            'WDI_PHY_TYPE_LIST_CONTAINER',
-            'WDI_CHANNEL_MAPPING_CONTAINER',
-            'WDI_CHANNEL_MAPPING_ENTRY',
-            'UINT32_LIST_CONTAINER',
-            'WDI_PHY_CAPABILITIES_CONTAINER',
-            'WDI_PHY_DATA_RATE_LIST_CONTAINER',
-            'WDI_DATA_RATE_ENTRY',
-            'WDI_TASK_CREATE_PORT_PARAMETERS_CONTAINER',
-            'WDI_PORT_ATTRIBUTES_CONTAINER',
-            'WDI_TASK_DELETE_PORT_PARAMETERS_CONTAINER',
-            'WDI_SCAN_PARAMETERS_CONTAINER',
-            'WDI_SCAN_DWELL_TIME_CONTAINER',
-            'WDI_CHANNEL_LIST_CONTAINER',
-            'WDI_SIGNAL_INFO_CONTAINER',
-            'WDI_CHANNEL_INFO_CONTAINER',
-            'WDI_AGE_INFO_CONTAINER',
-            'WDI_CONNECTION_SETTINGS_CONTAINER',
-            'WDI_AUTH_ALGORITHM_LIST_CONTAINER',
-            'WDI_CIPHER_ALGORITHM_LIST_CONTAINER',
-            'WDI_ADDRESS_LIST_CONTAINER',
-            'WDI_ASSOCIATION_RESULT_PARAMETERS_CONTAINER',
-            'WDI_LINK_STATE_CHANGE_PARAMETERS_CONTAINER',
-            'WDI_DISCONNECT_PARAMETERS_CONTAINER',
-            'WDI_DISCONNECT_INDICATION_PARAMETERS_CONTAINER',
-            'WDI_CIPHER_KEY_ID_CONTAINER',
-            'WDI_CIPHER_KEY_TYPE_INFO_CONTAINER',
-            'WDI_RECEIVE_SEQUENCE_COUNT_CONTAINER',
-            'WDI_CIPHER_KEY_TKIP_INFO_CONTAINER',
-            'WDI_SET_DEFAULT_KEY_ID_CONTAINER',
-            'WDI_PRIVACY_EXEMPTION_LIST_CONTAINER',
-            'WDI_RADIO_STATUS_CONTAINER',
-            'WDI_DOT11_RESET_PARAMETERS_CONTAINER',
-            'WDI_MAC_STATISTICS_CONTAINER',
-            'WDI_PHY_STATISTICS_CONTAINER'
-          )) {
-            Dump-Struct $tlvg $s
-            Dump-Struct $wt $s
           }
 
       - name: Set up MSBuild
