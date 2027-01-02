@@ -18,13 +18,17 @@
 
 #define R_PORT      0x420U              /* port 1, USB 2.0 FS: HID Touch+Kbd+Vol+Accel */
 #define R_PORT2     0x430U              /* port 2, USB 2.0 FS: UAC 1.0 Audio (Onyx Audio) */
-#define R_PORT_SS   0x440U              /* port 3, USB 3.0 SS, always empty (for USBHUB3) */
+#define R_PORT3     0x440U              /* port 3, USB 2.0 HS: CDC-ACM Serial (Onyx Serial -> COMx) */
+#define R_PORT_SS   0x450U              /* port 4, USB 3.0 SS, always empty (for USBHUB3) */
 #define R_XECP      0x500U
 #define R_RT        0x600U
 #define R_DB        0x800U
-#define NSLOTS      4U
+#define NSLOTS      8U
 #define DCI_IN      3U                  /* Port 1 HID endpoint 0x81 */
 #define DCI_AUDIO   4U                  /* Port 2 Audio Isoch OUT endpoint 0x02 */
+#define DCI_CDC_OUT 4U                  /* Port 3 CDC Bulk OUT endpoint 0x02 */
+#define DCI_CDC_IN  5U                  /* Port 3 CDC Bulk IN endpoint 0x82 */
+#define DCI_CDC_INT 7U                  /* Port 3 CDC Int IN notification endpoint 0x83 */
 
 /* completion codes */
 #define CC_OK       1U
@@ -52,8 +56,8 @@ struct trb  { uint32_t w[4]; };
 struct ep   { uint32_t st, deq, ccs, edtla, shrt; };
 struct slot {
     uint32_t st, ctx;
-    uint8_t  port;                      /* 1 = HID, 2 = UAC1 Audio */
-    struct ep ep[2];                    /* [0] = EP0, [1] = data EP (DCI_IN or DCI_AUDIO) */
+    uint8_t  port;                      /* 1 = HID, 2 = UAC1 Audio, 3 = CDC-ACM Serial */
+    struct ep ep[4];                    /* [0]=EP0, [1..3]=data/notify EPs */
     /* control transfer in progress */
     const uint8_t *src;
     uint32_t left, stall;
@@ -71,8 +75,8 @@ static struct {
     uint32_t iman, imod, erstsz, erstba, erdp, ehb;
     uint32_t seg, idx, base, size, pcs;                     /* event ring producer */
     uint32_t s_seg, s_idx, s_base, s_size, s_pcs;           /* kept across save/restore state */
-    struct vport p[2];                                      /* root ports 1 (HID) and 2 (Audio) */
-    uint32_t ss_pls, ss_pwake, ss_pic;                      /* root port 3 (empty USB 3.0) */
+    struct vport p[3];                                      /* root ports 1 (HID), 2 (Audio), 3 (CDC) */
+    uint32_t ss_pls, ss_pwake, ss_pic;                      /* root port 4 (empty USB 3.0) */
     uint32_t line, last_mf;
     struct slot slot[NSLOTS];
 } x;
@@ -317,6 +321,49 @@ static const uint8_t str2[] = { 26, 3, 'T',0, 'o',0, 'u',0, 'c',0, 'h',0, ' ',0,
                                 'S',0, 'c',0, 'r',0, 'e',0, 'e',0, 'n',0 };
 static const uint8_t aud_str2[] = { 22, 3, 'O',0, 'n',0, 'y',0, 'x',0, ' ',0,
                                     'A',0, 'u',0, 'd',0, 'i',0, 'o',0 };
+static const uint8_t cdc_str2[] = { 24, 3, 'O',0, 'n',0, 'y',0, 'x',0, ' ',0,
+                                    'S',0, 'e',0, 'r',0, 'i',0, 'a',0, 'l',0 };
+static const uint8_t cdc_str3[] = { 18, 3, 'O',0, 'N',0, 'Y',0, 'X',0, '0',0, '0',0, '0',0, '1',0 };
+
+/* Port 3: Standard USB 2.0 HS CDC-ACM Serial (VID 1209, PID 0003) -> in-box Windows usbser.sys */
+static const uint8_t cdc_device_desc[18] = {
+    18, 1, 0x00,0x02, 0x02, 0x02, 0x00, 64, 0x09,0x12, 0x03,0x00, 0x00,0x01, 1, 2, 3, 1
+};
+static const uint8_t cdc_dev_qual[10] = {
+    10, 6, 0x00,0x02, 0x02, 0x02, 0x00, 64, 1, 0
+};
+#define CDC_CFG_LEN 67U
+static const uint8_t cdc_config_desc[CDC_CFG_LEN] = {
+    /* Configuration Descriptor (9) */
+    9, 2, LO(CDC_CFG_LEN), HI(CDC_CFG_LEN), 2, 1, 0, 0xC0, 0,
+    /* Interface 0: CDC Control ACM (9) */
+    9, 4, 0, 0, 1, 0x02, 0x02, 0x01, 0,
+    /* Header Functional Descriptor (5) */
+    5, 0x24, 0x00, 0x10,0x01,
+    /* Call Management Functional Descriptor (5) */
+    5, 0x24, 0x01, 0x00, 1,
+    /* ACM Functional Descriptor (4): line coding + control line state */
+    4, 0x24, 0x02, 0x02,
+    /* Union Functional Descriptor (5): master IF 0, slave IF 1 */
+    5, 0x24, 0x06, 0, 1,
+    /* Notification Endpoint: EP3 IN Interrupt, 16B (7) */
+    7, 5, 0x83, 0x03, 16,0, 10,
+    /* Interface 1: CDC Data (9) */
+    9, 4, 1, 0, 2, 0x0A, 0x00, 0x00, 0,
+    /* Bulk OUT EP2 (7): 512B HS */
+    7, 5, 0x02, 0x02, 0x00,0x02, 0,
+    /* Bulk IN EP2 (7): 512B HS */
+    7, 5, 0x82, 0x02, 0x00,0x02, 0
+};
+
+static struct {
+    uint32_t usbcfg;
+    uint32_t dtr_rts;
+    uint8_t  line_coding[7];
+    uint32_t out_off;
+    uint32_t rx_bytes;
+    uint32_t tx_bytes;
+} cv;
 
 /* Port 2: Standard USB Audio Class 1.0 (UAC1) 48 kHz 16-bit Stereo Speaker (VID 1209, PID 0002) */
 static const uint8_t aud_device_desc[18] = {
@@ -526,10 +573,36 @@ static void hid_reset(void)
 
 /* ------------------------------------------------------------------ transfers */
 
+static int dci_to_idx(uint32_t port, uint32_t dci)
+{
+    if (dci == 1U) return 0;
+    if (port == 1U) return (dci == DCI_IN) ? 1 : -1;
+    if (port == 2U) return (dci == DCI_AUDIO) ? 1 : -1;
+    if (port == 3U) {
+        if (dci == DCI_CDC_OUT) return 1;
+        if (dci == DCI_CDC_IN)  return 2;
+        if (dci == DCI_CDC_INT) return 3;
+    }
+    return -1;
+}
+
+static uint32_t port_ep_type(uint32_t port, uint32_t dci)
+{
+    if (port == 1U && dci == DCI_IN)      return 7U; /* Int IN */
+    if (port == 2U && dci == DCI_AUDIO)   return 1U; /* Isoch OUT */
+    if (port == 3U && dci == DCI_CDC_OUT) return 2U; /* Bulk OUT */
+    if (port == 3U && dci == DCI_CDC_IN)  return 6U; /* Bulk IN */
+    if (port == 3U && dci == DCI_CDC_INT) return 7U; /* Int IN */
+    return 0U;
+}
+
 static void ep_ctx(uint32_t sl, uint32_t dci)               /* state and dequeue pointer to the guest */
 {
-    struct ep *e = &x.slot[sl - 1U].ep[dci != 1U];
-    uint32_t c = x.slot[sl - 1U].ctx + dci * 32U, v[2];
+    struct slot *s = &x.slot[sl - 1U];
+    int idx = dci_to_idx(s->port, dci);
+    if (idx < 0) return;
+    struct ep *e = &s->ep[idx];
+    uint32_t c = s->ctx + dci * 32U, v[2];
     v[0] = (gr(c) & ~7U) | e->st;
     gw(c, v, 1U);
     v[0] = e->deq | e->ccs;
@@ -661,6 +734,60 @@ static void usb_setup_audio(struct slot *s, const uint8_t *q)
     s->left = n < len ? n : len;
 }
 
+static void usb_setup_cdc(struct slot *s, const uint8_t *q)
+{
+    uint32_t rt = q[0], rq = q[1];
+    uint32_t val = q[2] | ((uint32_t)q[3] << 8);
+    uint32_t len = q[6] | ((uint32_t)q[7] << 8);
+    uint32_t n = 0;
+
+    switch ((rt << 8) | rq) {
+    case 0x8006:                                            /* GET_DESCRIPTOR */
+        switch (val) {
+        case 0x0100: s->src = cdc_device_desc; n = sizeof cdc_device_desc; break;
+        case 0x0200: s->src = cdc_config_desc; n = sizeof cdc_config_desc; break;
+        case 0x0600: s->src = cdc_dev_qual;    n = sizeof cdc_dev_qual;    break;
+        case 0x0300: s->src = str0;     n = sizeof str0;     break;
+        case 0x0301: s->src = str1;     n = sizeof str1;     break;
+        case 0x0302: s->src = cdc_str2; n = sizeof cdc_str2; break;
+        case 0x0303: s->src = cdc_str3; n = sizeof cdc_str3; break;
+        default:     s->stall = 1; break;
+        }
+        break;
+    case 0x8000: s->small[0] = 1; n = 2; break;             /* self powered */
+    case 0x8100: case 0x8200: n = 2; break;
+    case 0x8008: s->small[0] = (uint8_t)cv.usbcfg; n = 1; break;
+    case 0x810A: s->small[0] = 0U; n = 1; break;
+    case 0x0009:                                            /* SET_CONFIGURATION */
+        if (val > 1U) { s->stall = 1; break; }
+        cv.usbcfg = val;
+        if (val == 0U) cv.dtr_rts = 0U;
+        break;
+    case 0x010B:                                            /* SET_INTERFACE */
+        s->stall = (val != 0U);
+        break;
+    case 0x0001: case 0x0101: case 0x0201:
+    case 0x0003: case 0x0103: case 0x0203:
+        break;
+    case 0x2120:                                            /* CDC SET_LINE_CODING */
+        s->out_rep = 0xC1U;
+        break;
+    case 0xA121:                                            /* CDC GET_LINE_CODING */
+        for (uint32_t i = 0; i < 7U; ++i) s->small[i] = cv.line_coding[i];
+        n = 7;
+        break;
+    case 0x2122:                                            /* CDC SET_CONTROL_LINE_STATE */
+        cv.dtr_rts = val & 3U;
+        break;
+    case 0x2123:                                            /* CDC SEND_BREAK */
+        break;
+    default:
+        s->stall = 1;
+        break;
+    }
+    s->left = n < len ? n : len;
+}
+
 static void usb_setup(struct slot *s, const uint8_t *q)
 {
     uint32_t rt = q[0], rq = q[1], val = q[2] | ((uint32_t)q[3] << 8), len = q[6] | ((uint32_t)q[7] << 8);
@@ -672,6 +799,10 @@ static void usb_setup(struct slot *s, const uint8_t *q)
     for (uint32_t i = 0; i < sizeof s->small; ++i) s->small[i] = 0;
     if (s->port == 2U) {
         usb_setup_audio(s, q);
+        return;
+    }
+    if (s->port == 3U) {
+        usb_setup_cdc(s, q);
         return;
     }
     switch ((rt << 8) | rq) {
@@ -791,6 +922,15 @@ static void run_control(uint32_t sl)
                     if (t.w[3] & TRB_IDT) { vb[0] = (uint8_t)t.w[0]; vb[1] = (uint8_t)(t.w[0] >> 8); }
                     else gr_bytes(t.w[0], vb, 2U);
                     hv_audio_set_vol((int16_t)((uint16_t)vb[0] | ((uint16_t)vb[1] << 8)));
+                    s->out_rep = 0;
+                } else if (s->out_rep == 0xC1U && len >= 7U) {
+                    if (t.w[3] & TRB_IDT) {
+                        for (uint32_t i = 0; i < 7U; ++i) {
+                            cv.line_coding[i] = (uint8_t)(t.w[i / 4U] >> ((i & 3U) * 8U));
+                        }
+                    } else {
+                        gr_bytes(t.w[0], cv.line_coding, 7U);
+                    }
                     s->out_rep = 0;
                 }
                 e->edtla += len;
@@ -944,6 +1084,128 @@ void hv_vtouch_audio_timer(void)
     hv_unlock(&hv_vt_lock);
 }
 
+/* ------------------------------------------------------------------ Port 3: CDC-ACM bulk bridge */
+static int run_cdc_out(uint32_t sl)
+{
+    struct slot *s = &x.slot[sl - 1U];
+    struct ep *e = &s->ep[1];                               /* DCI_CDC_OUT = 4 */
+    struct trb t;
+    uint8_t tmp[512];
+    int moved = 0;
+
+    for (uint32_t iter = 0; iter < 16U && e->st == EP_RUN && (x.cmd & 1U); ++iter) {
+        uint32_t peek_deq = e->deq, peek_ccs = e->ccs;
+        if (!trb_get(&peek_deq, &peek_ccs, &t)) break;
+        e->deq = peek_deq;
+        e->ccs = peek_ccs;
+
+        uint32_t type = TRB_TYPE(t.w[3]);
+        uint32_t len = t.w[2] & 0x1FFFFU;
+        if (type == 1U) {
+            while (cv.out_off < len) {
+                uint32_t sp = hv_usb_cdc_g2h_space();
+                if (!sp) return moved;                      /* backpressure: keep TRB active */
+                uint32_t chunk = len - cv.out_off;
+                if (chunk > sp) chunk = sp;
+                if (chunk > sizeof tmp) chunk = sizeof tmp;
+                if (t.w[3] & TRB_IDT) {
+                    for (uint32_t i = 0; i < chunk; ++i) {
+                        uint32_t bi = cv.out_off + i;
+                        tmp[i] = (bi < 8U) ? (uint8_t)(t.w[bi / 4U] >> ((bi & 3U) * 8U)) : 0U;
+                    }
+                } else {
+                    gr_bytes(t.w[0] + cv.out_off, tmp, chunk);
+                }
+                uint32_t w = hv_usb_cdc_g2h_write(tmp, chunk);
+                cv.out_off += w;
+                cv.tx_bytes += w;
+                e->edtla += w;
+                if (w) moved = 1;
+                if (w < chunk) return moved;
+            }
+            cv.out_off = 0U;
+        }
+        trb_done(sl, DCI_CDC_OUT, e, &t, 0U);
+        if (!(t.w[3] & TRB_CH) && type != 7U) e->edtla = 0U;
+    }
+    return moved;
+}
+
+static int run_cdc_in(uint32_t sl)
+{
+    struct slot *s = &x.slot[sl - 1U];
+    struct ep *e = &s->ep[2];                               /* DCI_CDC_IN = 5 */
+    struct trb t;
+    uint8_t tmp[512];
+    int moved = 0;
+
+    while (e->st == EP_RUN && (x.cmd & 1U) && hv_usb_cdc_h2g_avail() > 0U) {
+        uint32_t peek_deq = e->deq, peek_ccs = e->ccs;
+        if (!trb_get(&peek_deq, &peek_ccs, &t)) break;
+        e->deq = peek_deq;
+        e->ccs = peek_ccs;
+
+        e->edtla = 0U;
+        e->shrt = 0U;
+        uint32_t more = 1U;
+        int td_short = 0;
+        for (uint32_t n = 0; more && n < 64U; ++n) {
+            if (n > 0U && !trb_get(&e->deq, &e->ccs, &t)) break;
+            uint32_t type = TRB_TYPE(t.w[3]);
+            uint32_t len = t.w[2] & 0x1FFFFU;
+            uint32_t residual = 0U;
+            more = t.w[3] & TRB_CH;
+            if (type == 1U && !td_short) {
+                uint32_t got = 0U;
+                while (got < len) {
+                    uint32_t chunk = len - got;
+                    if (chunk > sizeof tmp) chunk = sizeof tmp;
+                    uint32_t r = hv_usb_cdc_h2g_read(tmp, chunk);
+                    if (!r) break;
+                    gw_bytes(t.w[0] + got, tmp, r);
+                    got += r;
+                    cv.rx_bytes += r;
+                    e->edtla += r;
+                    moved = 1;
+                    if (r < chunk) break;
+                }
+                residual = len - got;
+                if (residual) {
+                    e->shrt = 1U;
+                    td_short = 1;
+                }
+            } else if (type == 1U && td_short) {
+                residual = len;
+            }
+            trb_done(sl, DCI_CDC_IN, e, &t, residual);
+        }
+    }
+    return moved;
+}
+
+int hv_vtouch_cdc_kick(void)
+{
+    int moved = 0;
+    hv_lock(&hv_vt_lock);
+    for (uint32_t i = 1U; i <= NSLOTS; ++i) {
+        if (x.slot[i - 1U].port == 3U && x.slot[i - 1U].st == SL_CONFIGURED) {
+            if (x.slot[i - 1U].ep[1].st == EP_RUN) moved |= run_cdc_out(i);
+            if (x.slot[i - 1U].ep[2].st == EP_RUN) moved |= run_cdc_in(i);
+            break;
+        }
+    }
+    hv_unlock(&hv_vt_lock);
+    return moved;
+}
+
+void hv_vtouch_cdc_diag(uint32_t *cfg, uint32_t *dtr_rts, uint32_t *rx_bytes, uint32_t *tx_bytes)
+{
+    if (cfg)      *cfg      = cv.usbcfg;
+    if (dtr_rts)  *dtr_rts  = cv.dtr_rts;
+    if (rx_bytes) *rx_bytes = cv.rx_bytes;
+    if (tx_bytes) *tx_bytes = cv.tx_bytes;
+}
+
 /* ------------------------------------------------------------------ commands */
 
 static void input_users(void)                               /* poll the panel only while someone listens */
@@ -957,14 +1219,18 @@ static void input_users(void)                               /* poll the panel on
 static void slot_off(struct slot *s)
 {
     if (s->port == 2U && s->st != SL_OFF) hv_audio_stop();
+    if (s->port == 3U && s->st != SL_OFF) { cv.usbcfg = 0U; cv.dtr_rts = 0U; cv.out_off = 0U; }
     s->st = SL_OFF;
     s->port = 0;
-    s->ep[0].st = s->ep[1].st = EP_OFF;
+    for (uint32_t i = 0; i < 4U; ++i) s->ep[i].st = EP_OFF;
 }
 
 static void load_ep(uint32_t sl, uint32_t in, uint32_t dci) /* input context to output context, running */
 {
-    struct ep *e = &x.slot[sl - 1U].ep[dci != 1U];
+    struct slot *s = &x.slot[sl - 1U];
+    int idx = dci_to_idx(s->port, dci);
+    if (idx < 0) return;
+    struct ep *e = &s->ep[idx];
     uint32_t c = in + (dci + 1U) * 32U, v[5];
     for (uint32_t i = 0; i < 5U; ++i) v[i] = gr(c + i * 4U);
     e->deq = v[2] & ~0xFU;
@@ -972,7 +1238,7 @@ static void load_ep(uint32_t sl, uint32_t in, uint32_t dci) /* input context to 
     e->edtla = e->shrt = 0;
     e->st = EP_RUN;
     v[0] = (v[0] & ~7U) | EP_RUN;
-    gw(x.slot[sl - 1U].ctx + dci * 32U, v, 5U);
+    gw(s->ctx + dci * 32U, v, 5U);
 }
 
 static uint32_t cmd_address(uint32_t sl, uint32_t in, uint32_t bsr)
@@ -983,8 +1249,8 @@ static uint32_t cmd_address(uint32_t sl, uint32_t in, uint32_t bsr)
     s->ctx = gr(x.dcbaa + sl * 8U) & ~0x3FU;
     if ((gr(in + 4U) & 3U) != 3U || !hv_guest_ram(s->ctx, 32U * 32U)) return CC_PARAM;
     for (uint32_t i = 0; i < 4U; ++i) v[i] = gr(in + 32U + i * 4U);
-    uint32_t rp = (v[1] >> 16) & 0xFFU;                     /* Root Hub Port Number (1 or 2) */
-    if (rp != 1U && rp != 2U) return CC_PARAM;
+    uint32_t rp = (v[1] >> 16) & 0xFFU;                     /* Root Hub Port Number (1..3) */
+    if (rp < 1U || rp > 3U) return CC_PARAM;
     s->port = (uint8_t)rp;
     s->st = bsr ? SL_DEFAULT : SL_ADDRESSED;
     gw(s->ctx, v, 3U);
@@ -1000,23 +1266,35 @@ static uint32_t cmd_configure(uint32_t sl, uint32_t in, uint32_t dc)
     if (s->st < SL_ADDRESSED) return CC_CTXSTATE;
     drop = dc ? ~3U : gr(in);
     add  = dc ? 0U : gr(in + 4U);
-    uint32_t data_dci = (s->port == 2U) ? DCI_AUDIO : DCI_IN;
-    uint32_t want_ept = (s->port == 2U) ? 1U : 7U;          /* 1 = Isoch OUT, 7 = Interrupt IN */
-    if (add & ~(1U | (1U << data_dci))) {
+    uint32_t allowed = 1U;
+    if (s->port == 1U)      allowed |= (1U << DCI_IN);
+    else if (s->port == 2U) allowed |= (1U << DCI_AUDIO);
+    else if (s->port == 3U) allowed |= (1U << DCI_CDC_OUT) | (1U << DCI_CDC_IN) | (1U << DCI_CDC_INT);
+
+    if (add & ~allowed) {
         if (s->port == 2U) a.last_err = 0x1000U | (add & 0xFFFU);
         return CC_PARAM;
     }
-    if ((add & (1U << data_dci)) && ((gr(in + (data_dci + 1U) * 32U + 4U) >> 3) & 7U) != want_ept) {
-        if (s->port == 2U) a.last_err = 0x2000U | ((gr(in + (data_dci + 1U) * 32U + 4U) >> 3) & 7U);
-        return CC_PARAM;
+    for (uint32_t dci = 2U; dci < 32U; ++dci) {
+        if (!(add & (1U << dci))) continue;
+        uint32_t ept = (gr(in + (dci + 1U) * 32U + 4U) >> 3) & 7U;
+        if (ept != port_ep_type(s->port, dci)) {
+            if (s->port == 2U) a.last_err = 0x2000U | ept;
+            return CC_PARAM;
+        }
     }
-    if ((drop | add) & (1U << data_dci)) {
-        if (s->ep[1].st != EP_OFF) { s->ep[1].st = EP_OFF; ep_ctx(sl, data_dci); }
+    for (uint32_t dci = 2U; dci < 32U; ++dci) {
+        if (!((drop | add) & (1U << dci))) continue;
+        int idx = dci_to_idx(s->port, dci);
+        if (idx < 0) continue;
+        if (s->ep[idx].st != EP_OFF) { s->ep[idx].st = EP_OFF; ep_ctx(sl, dci); }
         if (s->port == 1U) hid_reset();
-        else if (drop & (1U << data_dci)) { hv_timer_cancel(HV_TMR_AUDIO); a.next_tick = 0ULL; }
+        else if (s->port == 2U && (drop & (1U << dci))) { hv_timer_cancel(HV_TMR_AUDIO); a.next_tick = 0ULL; }
+        else if (s->port == 3U && dci == DCI_CDC_OUT) cv.out_off = 0U;
     }
-    if (add & (1U << data_dci)) {
-        load_ep(sl, in, data_dci);
+    for (uint32_t dci = 2U; dci < 32U; ++dci) {
+        if (!(add & (1U << dci))) continue;
+        load_ep(sl, in, dci);
         if (s->port == 2U) { a.cfg_ok++; a.next_tick = 0ULL; }
     }
     if (add & 1U) {
@@ -1027,6 +1305,8 @@ static uint32_t cmd_configure(uint32_t sl, uint32_t in, uint32_t dc)
         s->st = SL_ADDRESSED;
     } else if (s->port == 2U) {
         s->st = SL_CONFIGURED;                              /* Alt 0 has 0 data EPs yet stays configured */
+    } else if (s->port == 3U) {
+        s->st = (s->ep[1].st != EP_OFF || s->ep[2].st != EP_OFF) ? SL_CONFIGURED : SL_ADDRESSED;
     } else {
         s->st = s->ep[1].st != EP_OFF ? SL_CONFIGURED : SL_ADDRESSED;
     }
@@ -1054,16 +1334,21 @@ static uint32_t cmd_evaluate(uint32_t sl, uint32_t in)
 
 static uint32_t cmd_stop(uint32_t sl, uint32_t dci)
 {
-    struct ep *e = &x.slot[sl - 1U].ep[dci != 1U];
+    struct slot *s = &x.slot[sl - 1U];
+    int idx = dci_to_idx(s->port, dci);
+    if (idx < 0) return CC_PARAM;
+    struct ep *e = &s->ep[idx];
     struct trb t;
     if (e->st != EP_RUN) return CC_CTXSTATE;
     /* USBXHCI waits for a transfer event that says where the ring stopped */
     if (trb_get(&e->deq, &e->ccs, &t)) ev_xfer(sl, dci, e->deq, 0, CC_STOPPED, t.w[2] & 0x1FFFFU, 0);
     else                               ev_xfer(sl, dci, e->deq, 0, CC_STOPLEN, 0, 0);
     e->st = EP_STOP;
-    if (x.slot[sl - 1U].port == 2U && dci == DCI_AUDIO) {
+    if (s->port == 2U && dci == DCI_AUDIO) {
         hv_timer_cancel(HV_TMR_AUDIO);
         a.next_tick = 0ULL;
+    } else if (s->port == 3U && dci == DCI_CDC_OUT) {
+        cv.out_off = 0U;
     }
     ep_ctx(sl, dci);
     return CC_OK;
@@ -1093,8 +1378,8 @@ static uint32_t command(const struct trb *t, uint32_t *sl)
     }
     if (*sl == 0U || *sl > NSLOTS || x.slot[*sl - 1U].st == SL_OFF) return CC_SLOTOFF;
     s = &x.slot[*sl - 1U];
-    uint32_t data_dci = (s->port == 2U) ? DCI_AUDIO : DCI_IN;
-    if (type >= 14U && type <= 16U && dci != 1U && dci != data_dci) return CC_PARAM;
+    int eidx = dci_to_idx(s->port, dci);
+    if (type >= 14U && type <= 16U && eidx < 0) return CC_PARAM;
 
     switch (type) {
     case 10U:                                               /* Disable Slot */
@@ -1104,7 +1389,7 @@ static uint32_t command(const struct trb *t, uint32_t *sl)
     case 12U: return cmd_configure(*sl, in, (t->w[3] >> 9) & 1U);
     case 13U: return cmd_evaluate(*sl, in);
     case 14U: {                                             /* Reset Endpoint */
-        struct ep *e = &s->ep[dci != 1U];
+        struct ep *e = &s->ep[eidx];
         if (e->st != EP_HALT) return CC_CTXSTATE;
         e->st = EP_STOP;
         ep_ctx(*sl, dci);
@@ -1112,26 +1397,34 @@ static uint32_t command(const struct trb *t, uint32_t *sl)
     }
     case 15U: return cmd_stop(*sl, dci);
     case 16U: {                                             /* Set TR Dequeue Pointer */
-        struct ep *e = &s->ep[dci != 1U];
+        struct ep *e = &s->ep[eidx];
         if (e->st != EP_STOP) return CC_CTXSTATE;
         e->deq = in;
         e->ccs = t->w[0] & 1U;
         e->edtla = e->shrt = 0;
+        if (s->port == 3U && dci == DCI_CDC_OUT) cv.out_off = 0U;
         ep_ctx(*sl, dci);
         return CC_OK;
     }
     default:                                                /* 17: Reset Device */
         if (s->st < SL_ADDRESSED) return CC_CTXSTATE;
-        if (s->ep[1].st != EP_OFF) { s->ep[1].st = EP_OFF; ep_ctx(*sl, data_dci); }
+        for (uint32_t d = 2U; d < 32U; ++d) {
+            int i = dci_to_idx(s->port, d);
+            if (i > 0 && s->ep[i].st != EP_OFF) { s->ep[i].st = EP_OFF; ep_ctx(*sl, d); }
+        }
         s->st = SL_DEFAULT;
         slot_ctx(*sl, 0);
         if (s->port == 1U) {
             d.usbcfg = 0;
             hid_reset();
-        } else {
+        } else if (s->port == 2U) {
             a.usbcfg = 0;
             a.alt = 0;
             hv_audio_stop();
+        } else {
+            cv.usbcfg = 0U;
+            cv.dtr_rts = 0U;
+            cv.out_off = 0U;
         }
         return CC_OK;
     }
@@ -1156,7 +1449,7 @@ static void run_commands(void)
 
 static void port_reset_state(void)
 {
-    for (uint32_t i = 0; i < 2U; ++i) {
+    for (uint32_t i = 0; i < 3U; ++i) {
         x.p[i].ped = 0;
         x.p[i].pls = 7U;                                    /* Polling: attached, not reset yet */
         x.p[i].chg = 1U << 17;                              /* CSC */
@@ -1181,6 +1474,12 @@ static void hc_reset(void)
     a.usbcfg = 0;
     a.alt = 0;
     a.next_tick = 0ULL;
+    cv.usbcfg = 0U;
+    cv.dtr_rts = 0U;
+    cv.out_off = 0U;
+    cv.line_coding[0] = 0x00U; cv.line_coding[1] = 0xC2U; cv.line_coding[2] = 0x01U;
+    cv.line_coding[3] = 0x00U; cv.line_coding[4] = 0x00U; cv.line_coding[5] = 0x00U;
+    cv.line_coding[6] = 0x08U;
     x.last_mf = mfindex_now();
     hid_reset();
     hv_audio_stop();
@@ -1192,7 +1491,8 @@ static void hc_reset(void)
 static uint32_t portsc(uint32_t port)
 {
     struct vport *p = &x.p[port - 1U];
-    return 1U | (p->ped << 1) | (p->pls << 5) | (1U << 9) | (1U << 10)      /* CCS, PP, full speed */
+    uint32_t spd = (port == 3U) ? 3U : 1U;                  /* Port 3 = High-Speed, 1/2 = Full-Speed */
+    return 1U | (p->ped << 1) | (p->pls << 5) | (1U << 9) | (spd << 10)     /* CCS, PP, speed */
          | (p->pic << 14) | p->chg | p->pwake | (1U << 30);                 /* DR: not removable */
 }
 
@@ -1205,8 +1505,9 @@ static void portsc_write(uint32_t port, uint32_t v)
     if (v & 0x10U) {                                        /* PR: done at once */
         p->ped = 1U;
         p->pls = 0;
-        if (port == 1U) { d.usbcfg = 0; hid_reset(); }
-        else            { a.usbcfg = 0; a.alt = 0; hv_audio_stop(); }
+        if (port == 1U)      { d.usbcfg = 0; hid_reset(); }
+        else if (port == 2U) { a.usbcfg = 0; a.alt = 0; hv_audio_stop(); }
+        else                 { cv.usbcfg = 0U; cv.dtr_rts = 0U; cv.out_off = 0U; }
         ev_port(port, 1U << 21);
         return;
     }
@@ -1243,7 +1544,7 @@ static uint32_t vt_rd(uint32_t off, uint32_t bytes)
     (void)bytes;
     switch (off & ~3U) {
     case 0x00: v = 0x01000020U; break;                      /* version 1.00, operational at 0x20 */
-    case 0x04: v = (3U << 24) | (1U << 8) | NSLOTS; break;  /* 3 ports (HID, Audio, SS), 1 interrupter */
+    case 0x04: v = (4U << 24) | (1U << 8) | NSLOTS; break;  /* 4 ports (HID, Audio, CDC, SS), 1 interrupter */
     case 0x08: v = (1U << 4) | 1U; break;                   /* IST=1 microframe, event ring up to 2 segments */
     case 0x10: v = ((R_XECP / 4U) << 16) | 1U; break;       /* 64-bit addresses, 32-byte contexts */
     case 0x14: v = R_DB; break;
@@ -1257,12 +1558,13 @@ static uint32_t vt_rd(uint32_t off, uint32_t bytes)
     case 0x58: v = x.config; break;
     case R_PORT:    v = portsc(1U); break;
     case R_PORT2:   v = portsc(2U); break;
+    case R_PORT3:   v = portsc(3U); break;
     case R_PORT_SS: v = portsc_ss(); break;
     case R_XECP:       v = 0x02000402U; break;              /* Supported Protocol 2.0, next at +0x10 */
     case R_XECP + 0x10U: v = 0x03000002U; break;            /* Supported Protocol 3.0, last capability */
     case R_XECP + 4U: case R_XECP + 0x14U: v = 0x20425355U; break;      /* "USB " */
-    case R_XECP + 8U:  v = 0x00000201U; break;              /* port 1..2: two USB 2.0 ports */
-    case R_XECP + 0x18U: v = 0x00000103U; break;            /* port 3: one USB 3.0 port */
+    case R_XECP + 8U:  v = 0x00000301U; break;              /* port 1..3: three USB 2.0 ports */
+    case R_XECP + 0x18U: v = 0x00000104U; break;            /* port 4: one USB 3.0 port */
     case R_RT: v = mfindex_now(); break;                    /* MFINDEX, 125 us */
     case R_RT + 0x20U: v = x.iman; break;
     case R_RT + 0x24U: v = x.imod; break;
@@ -1280,18 +1582,22 @@ static void vt_wr(uint32_t off, uint32_t v, uint32_t bytes)
     if (off > R_DB && off <= R_DB + NSLOTS * 4U) {
         uint32_t sl = (off - R_DB) / 4U, dci = v & 0xFFU;
         struct slot *s = &x.slot[sl - 1U];
-        uint32_t data_dci = (s->port == 2U) ? DCI_AUDIO : DCI_IN;
-        if (!(x.cmd & 1U) || s->st < SL_DEFAULT || (dci != 1U && dci != data_dci)) {
+        int eidx = dci_to_idx(s->port, dci);
+        if (!(x.cmd & 1U) || s->st < SL_DEFAULT || eidx < 0) {
             if (s->port == 2U && dci != 1U) {
                 a.last_err = 0x4000U | ((dci & 0x1FU) << 4) | (s->st & 0xFU);
             }
             return;
         }
-        struct ep *e = &s->ep[dci != 1U];
+        struct ep *e = &s->ep[eidx];
         if (e->st == EP_STOP) { e->st = EP_RUN; ep_ctx(sl, dci); }
-        if (dci == 1U)            run_control(sl);
-        else if (s->port == 2U)   { a.db_cnt++; run_audio_out(sl); }
-        else                      run_input(sl);
+        if (dci == 1U)              run_control(sl);
+        else if (s->port == 2U)     { a.db_cnt++; run_audio_out(sl); }
+        else if (s->port == 3U) {
+            if (dci == DCI_CDC_OUT)      run_cdc_out(sl);
+            else if (dci == DCI_CDC_IN)  run_cdc_in(sl);
+        }
+        else                        run_input(sl);
         return;
     }
     switch (off) {
@@ -1310,6 +1616,7 @@ static void vt_wr(uint32_t off, uint32_t v, uint32_t bytes)
             if (!was && (x.cmd & 1U)) {
                 if (x.p[0].chg) ev_port(1U, 0);
                 if (x.p[1].chg) ev_port(2U, 0);
+                if (x.p[2].chg) ev_port(3U, 0);
             }
         }
         irq_eval();
@@ -1328,6 +1635,7 @@ static void vt_wr(uint32_t off, uint32_t v, uint32_t bytes)
     case 0x58: x.config = v & 0xFFU; break;
     case R_PORT:    portsc_write(1U, v); break;
     case R_PORT2:   portsc_write(2U, v); break;
+    case R_PORT3:   portsc_write(3U, v); break;
     case R_PORT_SS: portsc_ss_write(v); break;
     case R_RT + 0x20U:
         x.iman = (x.iman & ~2U & ~(v & 1U)) | (v & 2U);

@@ -17,7 +17,7 @@ static inline void wr8(uint64_t a, uint32_t v) { *(volatile uint8_t *)a = (uint8
 #endif
 
 /* ---- hv_timer.c: CNTHP (INTID 26) shared by several users ---- */
-enum { HV_TMR_VSDHCI = 0, HV_TMR_TOUCH = 1, HV_TMR_THERMAL = 2, HV_TMR_ACCEL = 3, HV_TMR_AUDIO = 4, HV_TMR_COUNT };
+enum { HV_TMR_VSDHCI = 0, HV_TMR_TOUCH = 1, HV_TMR_THERMAL = 2, HV_TMR_ACCEL = 3, HV_TMR_AUDIO = 4, HV_TMR_USB = 5, HV_TMR_COUNT };
 void hv_timer_init(void);
 void hv_timer_arm(uint32_t slot, uint32_t us);
 void hv_timer_cancel(uint32_t slot);
@@ -51,6 +51,8 @@ void hv_vtouch_sysctrl(uint8_t bits);
 void hv_vtouch_accel(int16_t mg_x, int16_t mg_y, int16_t mg_z);
 void hv_vtouch_audio_timer(void);
 void hv_vtouch_audio_diag(uint32_t *cfg_ok, uint32_t *db_cnt, uint32_t *last_trb, uint32_t *last_err);
+int  hv_vtouch_cdc_kick(void);
+void hv_vtouch_cdc_diag(uint32_t *cfg, uint32_t *dtr_rts, uint32_t *rx_bytes, uint32_t *tx_bytes);
 
 /* ---- hv_osk.c: EL2 always-on-top DISP_OVL0 Layer 3 on-screen keyboard ---- */
 void hv_osk_init(void);
@@ -121,4 +123,15 @@ void     hv_audio_diag_beep(void);
 int  hv_connsys_boot(uint64_t stage_pa, uint32_t *out_adie);
 void hv_connsys_get_status(int32_t *rc, uint32_t *adie, uint32_t *tried);
 void hv_connsys_get_bt_handoff(uint32_t *seq_ack_flags, int32_t *bt_rc, uint32_t *adie);
+
+/* ---- hv_usb_cdc.c: EL2 MT8168 MTU3 HS Dual CDC-ACM Gadget & shared rings ---- */
+void     hv_usb_cdc_init(void);
+void     hv_usb_cdc_set_host_mode(int host);
+void     hv_usb_cdc_stop(void);
+void     hv_usb_cdc_timer(void);
+int      hv_usb_cdc_mmio(struct hv_regs *regs, uint64_t ipa, uint32_t esr);
+uint32_t hv_usb_cdc_h2g_avail(void);
+uint32_t hv_usb_cdc_h2g_read(uint8_t *dst, uint32_t len);
+uint32_t hv_usb_cdc_g2h_space(void);
+uint32_t hv_usb_cdc_g2h_write(const uint8_t *src, uint32_t len);
 #endif

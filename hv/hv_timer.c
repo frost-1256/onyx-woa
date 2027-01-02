@@ -61,6 +61,7 @@ void hv_timer_irq(void)
     if (due & (1U << HV_TMR_THERMAL)) hv_cpufreq_timer();
     if (due & (1U << HV_TMR_ACCEL))   hv_accel_timer();
     if (due & (1U << HV_TMR_AUDIO))   hv_vtouch_audio_timer();
+    if (due & (1U << HV_TMR_USB))     hv_usb_cdc_timer();
 }
 
 void hv_timer_init(void)

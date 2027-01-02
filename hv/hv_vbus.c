@@ -267,9 +267,10 @@ void hv_vbus_init(void)
 
 int hv_vbus_toggle(void)
 {
-    int st;
+    int prev, st;
     hv_lock(&vb.lock);
     if (!vb.inited) i2c0_init();
+    prev = vb.state;
     if (vb.state == HV_VBUS_ON) {
         vbus_hw_off_locked();
         st = vb.state;
@@ -277,6 +278,11 @@ int hv_vbus_toggle(void)
         st = vbus_hw_on_locked();
     }
     hv_unlock(&vb.lock);
+    if (prev != HV_VBUS_ON && st == HV_VBUS_ON) {
+        hv_usb_cdc_set_host_mode(1);
+    } else if (prev == HV_VBUS_ON && st == HV_VBUS_OFF) {
+        hv_usb_cdc_set_host_mode(0);
+    }
     return st;
 }
 
@@ -296,7 +302,7 @@ int hv_vbus_get_state(void)
 
 int hv_vbus_poll(void)
 {
-    int changed = 0;
+    int changed = 0, back_to_dev = 0;
     hv_lock(&vb.lock);
     if (vb.inited && vb.state == HV_VBUS_ON && !vb.is_wpc) {
         uint8_t val = 0;
@@ -304,6 +310,7 @@ int hv_vbus_poll(void)
             /* Hardware OCP/fault dropped boost -> clean up cleanly */
             vbus_hw_off_locked();
             changed = 1;
+            back_to_dev = 1;
         }
     } else if (vb.inited && vb.state == HV_VBUS_BLOCKED_EXT5V) {
         /* Clear the transient red warning once external 5V is unplugged */
@@ -314,6 +321,7 @@ int hv_vbus_poll(void)
         }
     }
     hv_unlock(&vb.lock);
+    if (back_to_dev) hv_usb_cdc_set_host_mode(0);
     return changed;
 }
 
