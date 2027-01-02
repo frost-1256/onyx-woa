@@ -585,19 +585,29 @@ static VOID WdiRxStop(TAL_TXRX_HANDLE h, WDI_PORT_ID portId, NDIS_STATUS *pSt)
     if (pSt) *pSt = NDIS_STATUS_SUCCESS;
 }
 
-static VOID WdiRxFlush(TAL_TXRX_HANDLE h, WDI_PORT_ID portId)
+static void rx_flush_queue_internal(ONYX_WDI_CTX *ctx)
 {
-    ONYX_WDI_CTX *ctx = (ONYX_WDI_CTX *)h;
     PNET_BUFFER_LIST drained = NULL;
     KIRQL irql;
-    onyx_log_printf("WDI DATA: RxFlush port=%u\n", (unsigned)portId);
     if (!ctx) return;
     KeAcquireSpinLock(&ctx->DataLock, &irql);
     drained = ctx->RxQueueHead;
     ctx->RxQueueHead = ctx->RxQueueTail = NULL;
     ctx->RxQueueCount = 0;
     KeReleaseSpinLock(&ctx->DataLock, irql);
-    WdiRxReturnFrames(h, drained);
+    WdiRxReturnFrames((TAL_TXRX_HANDLE)ctx, drained);
+}
+
+static VOID WdiRxFlush(TAL_TXRX_HANDLE h, WDI_PORT_ID portId)
+{
+    ONYX_WDI_CTX *ctx = (ONYX_WDI_CTX *)h;
+    onyx_log_printf("WDI DATA: RxFlush port=%u\n", (unsigned)portId);
+    if (!ctx) return;
+    rx_flush_queue_internal(ctx);
+    /* Per WDI spec: MiniportWdiRxFlush MUST always call RxFlushConfirm! */
+    if (ctx->DataPathHandle && ctx->DataApi.RxFlushConfirm) {
+        ctx->DataApi.RxFlushConfirm(ctx->DataPathHandle);
+    }
 }
 
 static VOID WdiRxRestart(TAL_TXRX_HANDLE h, WDI_PORT_ID portId)
@@ -668,7 +678,7 @@ static VOID WdiTalTxRxStop(TAL_TXRX_HANDLE h)
     ONYX_WDI_CTX *ctx = (ONYX_WDI_CTX *)h;
     if (ctx) {
         ctx->DataPathStarted = FALSE;
-        WdiRxFlush(h, WDI_PORT_ANY);
+        rx_flush_queue_internal(ctx);
     }
     onyx_log_printf("WDI DATA: TalTxRxStop\n");
 }
@@ -681,7 +691,8 @@ static VOID WdiTalTxRxAddPort(TAL_TXRX_HANDLE h, WDI_PORT_ID portId, WDI_OPERATI
 
 static VOID WdiTalTxRxDeletePort(TAL_TXRX_HANDLE h, WDI_PORT_ID portId)
 {
-    WdiRxFlush(h, portId);
+    ONYX_WDI_CTX *ctx = (ONYX_WDI_CTX *)h;
+    rx_flush_queue_internal(ctx);
     onyx_log_printf("WDI DATA: DeletePort port=%u\n", (unsigned)portId);
 }
 
@@ -693,8 +704,9 @@ static VOID WdiTalTxRxSetPortOpMode(TAL_TXRX_HANDLE h, WDI_PORT_ID portId, WDI_O
 
 static VOID WdiTalTxRxResetPort(TAL_TXRX_HANDLE h, WDI_PORT_ID portId)
 {
+    ONYX_WDI_CTX *ctx = (ONYX_WDI_CTX *)h;
     onyx_log_printf("WDI DATA: ResetPort port=%u\n", (unsigned)portId);
-    WdiRxFlush(h, portId);
+    rx_flush_queue_internal(ctx);
 }
 
 static VOID WdiTalTxRxPeerConfig(TAL_TXRX_HANDLE h, WDI_PORT_ID portId,
@@ -794,7 +806,7 @@ VOID WdiTalTxRxDeinitialize(TAL_TXRX_HANDLE MiniportTalTxRxContext)
 {
     ONYX_WDI_CTX *ctx = (ONYX_WDI_CTX *)MiniportTalTxRxContext;
     if (!ctx) return;
-    WdiRxFlush(MiniportTalTxRxContext, WDI_PORT_ANY);
+    rx_flush_queue_internal(ctx);
     if (ctx->RxNblPool) {
         NdisFreeNetBufferListPool(ctx->RxNblPool);
         ctx->RxNblPool = NULL;

@@ -528,7 +528,10 @@ static VOID h4_push_bytes_locked(PFDO_CONTEXT fdo, const UCHAR *data, ULONG len)
 
         if (fdo->H4Idx >= fdo->H4Expected) {
             if (ptype == 0x04U) {
-                InterlockedIncrement(&fdo->HciEvtRx);
+                LONG n = InterlockedIncrement(&fdo->HciEvtRx);
+                if (n <= 10 && fdo->H4Idx >= 3) {
+                    bt_log("HCI RX EVT #%ld evt=0x%02x len=%u\n", n, fdo->H4Buf[1], fdo->H4Idx);
+                }
                 if (fdo->EvtCount < HCI_EVT_Q_DEPTH) {
                     HCI_PKT_SLOT *s = &fdo->EvtFifo[fdo->EvtHead];
                     s->Length = fdo->H4Idx;
@@ -855,8 +858,15 @@ static VOID EvtPdoIoDeviceControl(
         h4[0] = ctx->Type;
         RtlCopyMemory(h4 + 1, ctx->Data, ctx->DataLen);
 
-        if (ctx->Type == HciPacketCommand) InterlockedIncrement(&fdo->HciCmdTx);
-        else                               InterlockedIncrement(&fdo->HciAclTx);
+        if (ctx->Type == HciPacketCommand) {
+            LONG n = InterlockedIncrement(&fdo->HciCmdTx);
+            if (n <= 10 && ctx->DataLen >= 2) {
+                USHORT op = (USHORT)(ctx->Data[0] | ((USHORT)ctx->Data[1] << 8));
+                bt_log("HCI TX CMD #%ld op=0x%04x len=%u\n", n, op, ctx->DataLen);
+            }
+        } else {
+            InterlockedIncrement(&fdo->HciAclTx);
+        }
 
         if (!stp_enqueue_bt_tx(fdo, h4, ctx->DataLen + 1U)) {
             bt_log("BTHX: WRITE_HCI queue full (type=0x%02x len=%u)\n", ctx->Type, ctx->DataLen);
@@ -1140,18 +1150,41 @@ static NTSTATUS create_bthx_child_pdo(PFDO_CONTEXT fdo)
     pnpCaps.SurpriseRemovalOK = WdfTrue;
     WdfDeviceSetPnpCapabilities(pdo, &pnpCaps);
 
-    /* Default parallel queue for IOCTL_BTHX_* */
+    {
+        WDF_DEVICE_POWER_CAPABILITIES pwrCaps;
+        WDF_DEVICE_POWER_CAPABILITIES_INIT(&pwrCaps);
+        pwrCaps.DeviceD1 = WdfFalse;
+        pwrCaps.DeviceD2 = WdfFalse;
+        pwrCaps.WakeFromD0 = WdfFalse;
+        pwrCaps.WakeFromD1 = WdfFalse;
+        pwrCaps.WakeFromD2 = WdfFalse;
+        pwrCaps.WakeFromD3 = WdfFalse;
+        pwrCaps.DeviceState[PowerSystemWorking]   = PowerDeviceD0;
+        pwrCaps.DeviceState[PowerSystemSleeping1] = PowerDeviceD3;
+        pwrCaps.DeviceState[PowerSystemSleeping2] = PowerDeviceD3;
+        pwrCaps.DeviceState[PowerSystemSleeping3] = PowerDeviceD3;
+        pwrCaps.DeviceState[PowerSystemHibernate] = PowerDeviceD3;
+        pwrCaps.DeviceState[PowerSystemShutdown]  = PowerDeviceD3;
+        WdfDeviceSetPowerCapabilities(pdo, &pwrCaps);
+    }
+
+    /* Default parallel queue for IOCTL_BTHX_* — MUST be non-power-managed because
+     * BthMini.sys sends GET_VERSION/QUERY_CAPABILITIES synchronously during StartDevice
+     * before the PDO enters D0 (power-managed queue deadlocks PnP!). */
     WDF_IO_QUEUE_CONFIG_INIT_DEFAULT_QUEUE(&qCfg, WdfIoQueueDispatchParallel);
+    qCfg.PowerManaged       = WdfFalse;
     qCfg.EvtIoDeviceControl = EvtPdoIoDeviceControl;
     st = WdfIoQueueCreate(pdo, &qCfg, WDF_NO_OBJECT_ATTRIBUTES, WDF_NO_HANDLE);
     if (!NT_SUCCESS(st)) return st;
 
     /* Manual queues for pending async READ_HCI (Event & ACL) */
     WDF_IO_QUEUE_CONFIG_INIT(&qCfg, WdfIoQueueDispatchManual);
+    qCfg.PowerManaged = WdfFalse;
     st = WdfIoQueueCreate(pdo, &qCfg, WDF_NO_OBJECT_ATTRIBUTES, &fdo->ReadEventQueue);
     if (!NT_SUCCESS(st)) return st;
 
     WDF_IO_QUEUE_CONFIG_INIT(&qCfg, WdfIoQueueDispatchManual);
+    qCfg.PowerManaged = WdfFalse;
     st = WdfIoQueueCreate(pdo, &qCfg, WDF_NO_OBJECT_ATTRIBUTES, &fdo->ReadAclQueue);
     if (!NT_SUCCESS(st)) return st;
 
