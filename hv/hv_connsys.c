@@ -591,9 +591,9 @@ static int connsys_wmt_init(const struct connsys_fw_stage *st, uint64_t stage_pa
         static const uint8_t bt_on_cmd[6] = { 0x01, 0x06, 0x02, 0x00, 0x00, 0x01 };
         static const uint8_t bt_on_evt[5] = { 0x02, 0x06, 0x01, 0x00, 0x00 };
         if (wmt_cmd_expect(bt_on_cmd, sizeof(bt_on_cmd), bt_on_evt, sizeof(bt_on_evt), NULL, 0, 3000U) >= 0) {
-            /* Drain any immediate boot-time BT events cleanly (maintaining txack) */
+            /* Drain any immediate boot-time BT events cleanly (maintaining txack, bounded) */
             uint8_t tmp[64];
-            while (stp_recv_pkt(STP_TASK_BT, tmp, sizeof(tmp), 40U) > 0) {}
+            for (uint32_t d = 0; d < 8U && stp_recv_pkt(STP_TASK_BT, tmp, sizeof(tmp), 40U) > 0; ++d) {}
 
             /* Smoke-test HCI_Reset (0x0C03) over STP BT_TASK_INDX=0 */
             static const uint8_t hci_rst[4] = { 0x01, 0x03, 0x0C, 0x00 };
@@ -628,7 +628,7 @@ static int connsys_wmt_init(const struct connsys_fw_stage *st, uint64_t stage_pa
                         }
                     }
                     /* Settle any trailing STP ACKs/events so (txseq, txack) is completely quiet for handoff */
-                    while (stp_recv_pkt(STP_TASK_BT, tmp, sizeof(tmp), 30U) > 0) {}
+                    for (uint32_t d = 0; d < 8U && stp_recv_pkt(STP_TASK_BT, tmp, sizeof(tmp), 30U) > 0; ++d) {}
                     cn.bt_ready = 1U;
                     cn.bt_rc = 0;
                 } else {

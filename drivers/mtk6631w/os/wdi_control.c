@@ -796,73 +796,36 @@ static NDIS_STATUS WdiAllocateAdapter(
     onyx_adapter_set_wdi_ctx(ctx->pAd, ctx);
     onyx_adapter_get_mac(ctx->pAd, ctx->MacAddr);
 
-    /* Fill registration attributes for wdiwifi.sys */
+    /* Fill registration attributes for wdiwifi.sys (NdisMSetMiniportAttributes is called by wdiwifi AFTER this returns) */
     RegAttr->Header.Type            = NDIS_OBJECT_TYPE_MINIPORT_ADAPTER_REGISTRATION_ATTRIBUTES;
     RegAttr->Header.Revision        = NDIS_MINIPORT_ADAPTER_REGISTRATION_ATTRIBUTES_REVISION_1;
     RegAttr->Header.Size            = NDIS_SIZEOF_MINIPORT_ADAPTER_REGISTRATION_ATTRIBUTES_REVISION_1;
     RegAttr->MiniportAdapterContext = ctx;
-    RegAttr->AttributeFlags         = NDIS_MINIPORT_ATTRIBUTES_HARDWARE_DEVICE |
-                                      NDIS_MINIPORT_ATTRIBUTES_BUS_MASTER;
+    RegAttr->AttributeFlags         = NDIS_MINIPORT_ATTRIBUTES_HARDWARE_DEVICE;
     RegAttr->CheckForHangTimeInSeconds = 0;
     RegAttr->InterfaceType          = NdisInterfaceInternal;
 
-    /* Parse ACPI\MTK6631 resources (3 Memory + 1 Interrupt) */
-    if (!InitParams || !InitParams->AllocatedResources) {
-        onyx_log_printf("WDI: AllocatedResources is NULL!\n");
-        status = NDIS_STATUS_RESOURCE_CONFLICT;
-        goto fail;
-    }
-
-    resList = InitParams->AllocatedResources;
-    for (ULONG i = 0; i < resList->Count; i++) {
-        PCM_PARTIAL_RESOURCE_DESCRIPTOR d = &resList->PartialDescriptors[i];
-        if (d->Type == CmResourceTypeMemory) {
-            onyx_log_printf("CRS: Mem[%u] PA=0x%llx len=0x%x\n",
-                            memIdx, (unsigned long long)d->u.Memory.Start.QuadPart, d->u.Memory.Length);
-            if (memIdx == 0) { csrPa = d->u.Memory.Start; csrLen = d->u.Memory.Length; }
-            else if (memIdx == 1) { emiPa = d->u.Memory.Start; emiLen = d->u.Memory.Length; }
-            else if (memIdx == 2) { rsvPa = d->u.Memory.Start; rsvLen = d->u.Memory.Length; }
-            memIdx++;
-        } else if (d->Type == CmResourceTypeInterrupt) {
-            onyx_log_printf("CRS: IRQ vector=%u level=%u\n", d->u.Interrupt.Vector, d->u.Interrupt.Level);
+    /* Parse ACPI\MTK6631 resources here (or in OpenAdapter), but defer NdisMRegisterInterruptEx
+     * to WdiOpenAdapter AFTER wdiwifi.sys has called NdisMSetMiniportAttributes! */
+    if (InitParams && InitParams->AllocatedResources) {
+        resList = InitParams->AllocatedResources;
+        for (ULONG i = 0; i < resList->Count; i++) {
+            PCM_PARTIAL_RESOURCE_DESCRIPTOR d = &resList->PartialDescriptors[i];
+            if (d->Type == CmResourceTypeMemory) {
+                onyx_log_printf("CRS: Mem[%u] PA=0x%llx len=0x%x\n",
+                                memIdx, (unsigned long long)d->u.Memory.Start.QuadPart, d->u.Memory.Length);
+                if (memIdx == 0) { csrPa = d->u.Memory.Start; csrLen = d->u.Memory.Length; }
+                else if (memIdx == 1) { emiPa = d->u.Memory.Start; emiLen = d->u.Memory.Length; }
+                else if (memIdx == 2) { rsvPa = d->u.Memory.Start; rsvLen = d->u.Memory.Length; }
+                memIdx++;
+            } else if (d->Type == CmResourceTypeInterrupt) {
+                onyx_log_printf("CRS: IRQ vector=%u level=%u\n", d->u.Interrupt.Vector, d->u.Interrupt.Level);
+            }
         }
+        onyx_adapter_set_resources(ctx->pAd, csrPa, csrLen, emiPa, emiLen, rsvPa, rsvLen);
     }
 
-    onyx_adapter_set_resources(ctx->pAd, csrPa, csrLen, emiPa, emiLen, rsvPa, rsvLen);
-    ntSt = onyx_adapter_map_hw(ctx->pAd);
-    if (!NT_SUCCESS(ntSt)) {
-        onyx_log_printf("WDI: map_hw failed 0x%08x\n", (unsigned)ntSt);
-        status = NDIS_STATUS_RESOURCES;
-        goto fail;
-    }
-
-    /* Mask HW IRQ before registering interrupt */
-    onyx_adapter_mask_hw_irq(ctx->pAd);
-    RtlZeroMemory(&intrChar, sizeof(intrChar));
-    intrChar.Header.Type             = NDIS_OBJECT_TYPE_MINIPORT_INTERRUPT;
-    intrChar.Header.Revision         = NDIS_MINIPORT_INTERRUPT_REVISION_1;
-    intrChar.Header.Size             = sizeof(NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS);
-    intrChar.InterruptHandler        = WdiIsr;
-    intrChar.InterruptDpcHandler     = WdiIsrDpc;
-    intrChar.DisableInterruptHandler = WdiDisableInterruptEx;
-    intrChar.EnableInterruptHandler  = WdiEnableInterruptEx;
-
-    status = NdisMRegisterInterruptEx(NdisMiniportHandle, ctx, &intrChar, &ctx->InterruptHandle);
-    if (status != NDIS_STATUS_SUCCESS) {
-        onyx_log_printf("WDI: NdisMRegisterInterruptEx failed 0x%x\n", status);
-        goto fail;
-    }
-
-    /* Start PASSIVE_LEVEL control worker thread */
-    InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
-    ntSt = PsCreateSystemThread(&ctx->WorkThread, THREAD_ALL_ACCESS, &oa, NULL, NULL,
-                                WdiWorkThreadProc, ctx);
-    if (!NT_SUCCESS(ntSt)) {
-        onyx_log_printf("WDI: PsCreateSystemThread failed 0x%08x\n", (unsigned)ntSt);
-        status = NDIS_STATUS_RESOURCES;
-        goto fail;
-    }
-
+    (void)intrChar; (void)oa; (void)ntSt;
     g_ActiveWdiCtx = ctx;
     onyx_log_printf("WDI: AllocateAdapter OK (PeerWdiVer=0x%x)\n", ctx->PeerWdiVersion);
     return NDIS_STATUS_SUCCESS;
@@ -883,10 +846,67 @@ static NDIS_STATUS WdiOpenAdapter(NDIS_HANDLE MiniportAdapterContext,
 {
     ONYX_WDI_CTX *ctx = (ONYX_WDI_CTX *)MiniportAdapterContext;
     ONYX_WDI_WORK_ITEM *it;
-    (void)InitParams;
+    NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS intrChar;
+    OBJECT_ATTRIBUTES oa;
+    NTSTATUS ntSt;
+    NDIS_STATUS status;
 
     onyx_log_printf("WDI: OpenAdapter\n");
-    if (!ctx) return NDIS_STATUS_FAILURE;
+    if (!ctx || !ctx->pAd) return NDIS_STATUS_FAILURE;
+
+    /* If AllocateAdapter didn't get resources, parse them from OpenAdapter InitParams */
+    if (InitParams && InitParams->AllocatedResources) {
+        PCM_PARTIAL_RESOURCE_LIST resList = InitParams->AllocatedResources;
+        PHYSICAL_ADDRESS csrPa = {0}, emiPa = {0}, rsvPa = {0};
+        ULONG csrLen = 0, emiLen = 0, rsvLen = 0, memIdx = 0;
+        for (ULONG i = 0; i < resList->Count; i++) {
+            PCM_PARTIAL_RESOURCE_DESCRIPTOR d = &resList->PartialDescriptors[i];
+            if (d->Type == CmResourceTypeMemory) {
+                if (memIdx == 0) { csrPa = d->u.Memory.Start; csrLen = d->u.Memory.Length; }
+                else if (memIdx == 1) { emiPa = d->u.Memory.Start; emiLen = d->u.Memory.Length; }
+                else if (memIdx == 2) { rsvPa = d->u.Memory.Start; rsvLen = d->u.Memory.Length; }
+                memIdx++;
+            }
+        }
+        if (csrLen > 0)
+            onyx_adapter_set_resources(ctx->pAd, csrPa, csrLen, emiPa, emiLen, rsvPa, rsvLen);
+    }
+
+    ntSt = onyx_adapter_map_hw(ctx->pAd);
+    if (!NT_SUCCESS(ntSt)) {
+        onyx_log_printf("WDI: OpenAdapter map_hw failed 0x%08x\n", (unsigned)ntSt);
+        return NDIS_STATUS_RESOURCES;
+    }
+
+    /* Register interrupt AFTER NdisMSetMiniportAttributes has been called by wdiwifi.sys */
+    onyx_adapter_mask_hw_irq(ctx->pAd);
+    RtlZeroMemory(&intrChar, sizeof(intrChar));
+    intrChar.Header.Type             = NDIS_OBJECT_TYPE_MINIPORT_INTERRUPT;
+    intrChar.Header.Revision         = NDIS_MINIPORT_INTERRUPT_REVISION_1;
+    intrChar.Header.Size             = sizeof(NDIS_MINIPORT_INTERRUPT_CHARACTERISTICS);
+    intrChar.InterruptHandler        = WdiIsr;
+    intrChar.InterruptDpcHandler     = WdiIsrDpc;
+    intrChar.DisableInterruptHandler = WdiDisableInterruptEx;
+    intrChar.EnableInterruptHandler  = WdiEnableInterruptEx;
+
+    status = NdisMRegisterInterruptEx(ctx->MiniportHandle, ctx, &intrChar, &ctx->InterruptHandle);
+    if (status != NDIS_STATUS_SUCCESS) {
+        onyx_log_printf("WDI: NdisMRegisterInterruptEx failed 0x%x\n", status);
+        onyx_adapter_unmap_hw(ctx->pAd);
+        return status;
+    }
+
+    /* Start PASSIVE_LEVEL control worker thread */
+    InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+    ntSt = PsCreateSystemThread(&ctx->WorkThread, THREAD_ALL_ACCESS, &oa, NULL, NULL,
+                                WdiWorkThreadProc, ctx);
+    if (!NT_SUCCESS(ntSt)) {
+        onyx_log_printf("WDI: PsCreateSystemThread failed 0x%08x\n", (unsigned)ntSt);
+        NdisMDeregisterInterruptEx(ctx->InterruptHandle);
+        ctx->InterruptHandle = NULL;
+        onyx_adapter_unmap_hw(ctx->pAd);
+        return NDIS_STATUS_RESOURCES;
+    }
 
     it = wdi_alloc_work(ONYX_WORK_OPEN_HW, WDI_PORT_ID_ADAPTER, 0);
     if (!it) return NDIS_STATUS_RESOURCES;
@@ -894,7 +914,9 @@ static NDIS_STATUS WdiOpenAdapter(NDIS_HANDLE MiniportAdapterContext,
     if (!wdi_queue_work(ctx, it))
         return NDIS_STATUS_FAILURE;
 
-    return NDIS_STATUS_PENDING;
+    /* Per WDI spec: MiniportWdiOpenAdapter MUST return NDIS_STATUS_SUCCESS (NOT PENDING)
+     * when async open starts; completion is always signaled via OpenAdapterCompleteHandler. */
+    return NDIS_STATUS_SUCCESS;
 }
 
 static NDIS_STATUS WdiStartOperation(NDIS_HANDLE MiniportAdapterContext)
@@ -937,7 +959,8 @@ static NDIS_STATUS WdiCloseAdapter(NDIS_HANDLE MiniportAdapterContext)
         if (ctx->WdiInit.CloseAdapterCompleteHandler)
             ctx->WdiInit.CloseAdapterCompleteHandler(ctx->MiniportHandle, NDIS_STATUS_SUCCESS);
     }
-    return NDIS_STATUS_PENDING;
+    /* Per WDI spec: MiniportWdiCloseAdapter returns NDIS_STATUS_SUCCESS (not PENDING) */
+    return NDIS_STATUS_SUCCESS;
 }
 
 static VOID WdiFreeAdapter(NDIS_HANDLE MiniportAdapterContext)
