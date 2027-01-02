@@ -70,6 +70,13 @@ void     hv_cpufreq_timer(void);
 uint32_t hv_cpufreq_get_mhz(void);
 int32_t  hv_cpufreq_get_temp_c(void);
 void     hv_cpufreq_set_standby(int standby);
+int      hv_cpufreq_set_target(uint32_t mhz, uint32_t vproc_mv);
+void     hv_cpufreq_get_voltages(uint32_t *vproc_mv, uint32_t *vsram_mv, uint32_t *vcore_mv);
+int      hv_vcore_set_mv(uint32_t mv);
+uint32_t hv_pll_read_mhz(uint64_t con1_addr);
+int      hv_bus_set_mm(uint32_t mhz);
+int      hv_bus_set_main(uint32_t mhz);
+int      hv_bus_set_msdc(uint32_t mhz);
 
 /* ---- hv_vbus.c: Safe default-OFF toggleable USB-C OTG 5V VBUS & shared I2C0 ---- */
 enum { HV_VBUS_OFF = 0, HV_VBUS_ON = 1, HV_VBUS_BLOCKED_EXT5V = 2 };

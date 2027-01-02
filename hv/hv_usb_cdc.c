@@ -549,6 +549,25 @@ static int str_eq(const char *a, const char *b)
     return *a == *b;
 }
 
+static int str_pfx(const char *s, const char *p)
+{
+    while (*p) { if (*s++ != *p++) return 0; }
+    return 1;
+}
+
+static const char *parse_u32(const char *s, uint32_t *out)
+{
+    while (*s == ' ') ++s;
+    if (*s < '0' || *s > '9') return 0;
+    uint32_t v = 0U;
+    while (*s >= '0' && *s <= '9') {
+        v = v * 10U + (uint32_t)(*s - '0');
+        ++s;
+    }
+    *out = v;
+    return s;
+}
+
 static void ctl_exec_cmd(void)
 {
     c.ctl_cmd[c.ctl_cmd_len] = 0;
@@ -558,7 +577,100 @@ static void ctl_exec_cmd(void)
     if (str_eq(cmd, "ping")) {
         ctl_puts("pong\r\n");
     } else if (str_eq(cmd, "help")) {
-        ctl_puts("cmds: ping status wifilog vbus \"vbus off\" reboot poweroff help\r\n");
+        ctl_puts("cmds: ping status clk \"cpu <mhz> [mv]\" \"gpu <mhz> [mv]\" \"mm <mhz>\" \"main <mhz>\" \"msdc <mhz>\" wifilog vbus \"vbus off\" reboot poweroff help\r\n");
+    } else if (str_eq(cmd, "clk")) {
+        uint32_t vp = 0U, vs = 0U, vc = 0U;
+        hv_cpufreq_get_voltages(&vp, &vs, &vc);
+        ctl_puts("cpu="); ctl_putu(hv_cpufreq_get_mhz());
+        ctl_puts(" armpll="); ctl_putu(hv_pll_read_mhz(0x1000C310ULL));
+        ctl_puts(" vproc="); ctl_putu(vp);
+        ctl_puts(" vsram="); ctl_putu(vs);
+        ctl_puts(" gpu="); ctl_putu(hv_mali_get_mhz());
+        ctl_puts(" mfg_c1="); ctl_puthex(rd32(0x1000C21CULL));
+        ctl_puts(" vcore="); ctl_putu(vc);
+        ctl_puts(" main="); ctl_putu(hv_pll_read_mhz(0x1000C22CULL));
+        ctl_puts(" univ="); ctl_putu(hv_pll_read_mhz(0x1000C20CULL));
+        ctl_puts(" mm="); ctl_putu(hv_pll_read_mhz(0x1000C334ULL));
+        ctl_puts(" msdc="); ctl_putu(hv_pll_read_mhz(0x1000C354ULL));
+        ctl_puts(" mpll="); ctl_putu(hv_pll_read_mhz(0x1000C344ULL));
+        ctl_puts(" cfg0="); ctl_puthex(rd32(0x10000040ULL));
+        ctl_puts(" cfg1="); ctl_puthex(rd32(0x10000050ULL));
+        ctl_puts(" cfg5="); ctl_puthex(rd32(0x10000090ULL));
+        ctl_puts(" msdc1="); ctl_puthex(rd32(0x11240000ULL));
+        ctl_puts(" temp_c="); ctl_puti(hv_cpufreq_get_temp_c());
+        ctl_puts("\r\n");
+    } else if (str_pfx(cmd, "cpu ")) {
+        uint32_t mhz = 0U, mv = 0U;
+        const char *p = parse_u32(cmd + 4, &mhz);
+        if (!p) {
+            ctl_puts("ERR usage: cpu <1400..2400> [vproc_mv 800..1088]\r\n");
+        } else {
+            const char *p2 = parse_u32(p, &mv);
+            if (!p2) mv = 0U;
+            int ok = hv_cpufreq_set_target(mhz, mv);
+            uint32_t vp = 0U, vs = 0U, vc = 0U;
+            hv_cpufreq_get_voltages(&vp, &vs, &vc);
+            ctl_puts(ok ? "OK" : "ERR");
+            ctl_puts(" cpu="); ctl_putu(hv_cpufreq_get_mhz());
+            ctl_puts(" armpll="); ctl_putu(hv_pll_read_mhz(0x1000C310ULL));
+            ctl_puts(" vproc="); ctl_putu(vp);
+            ctl_puts(" vsram="); ctl_putu(vs);
+            ctl_puts(" temp_c="); ctl_puti(hv_cpufreq_get_temp_c());
+            ctl_puts("\r\n");
+        }
+    } else if (str_pfx(cmd, "gpu ")) {
+        uint32_t mhz = 0U, mv = 0U;
+        const char *p = parse_u32(cmd + 4, &mhz);
+        if (!p) {
+            ctl_puts("ERR usage: gpu <450..1050> [vcore_mv 800..850]\r\n");
+        } else {
+            const char *p2 = parse_u32(p, &mv);
+            if (!p2) mv = 0U;
+            int ok = hv_mali_set_mhz(mhz, mv);
+            uint32_t vp = 0U, vs = 0U, vc = 0U;
+            hv_cpufreq_get_voltages(&vp, &vs, &vc);
+            ctl_puts(ok ? "OK" : "ERR");
+            ctl_puts(" gpu="); ctl_putu(hv_mali_get_mhz());
+            ctl_puts(" vcore="); ctl_putu(vc);
+            ctl_puts(" temp_c="); ctl_puti(hv_cpufreq_get_temp_c());
+            ctl_puts("\r\n");
+        }
+    } else if (str_pfx(cmd, "mm ")) {
+        uint32_t mhz = 0U;
+        const char *p = parse_u32(cmd + 3, &mhz);
+        if (!p) {
+            ctl_puts("ERR usage: mm <400..700>\r\n");
+        } else {
+            int ok = hv_bus_set_mm(mhz);
+            ctl_puts(ok ? "OK" : "ERR");
+            ctl_puts(" mm="); ctl_putu(hv_pll_read_mhz(0x1000C334ULL));
+            ctl_puts(" temp_c="); ctl_puti(hv_cpufreq_get_temp_c());
+            ctl_puts("\r\n");
+        }
+    } else if (str_pfx(cmd, "main ")) {
+        uint32_t mhz = 0U;
+        const char *p = parse_u32(cmd + 5, &mhz);
+        if (!p) {
+            ctl_puts("ERR usage: main <1000..1500>\r\n");
+        } else {
+            int ok = hv_bus_set_main(mhz);
+            ctl_puts(ok ? "OK" : "ERR");
+            ctl_puts(" main="); ctl_putu(hv_pll_read_mhz(0x1000C22CULL));
+            ctl_puts(" temp_c="); ctl_puti(hv_cpufreq_get_temp_c());
+            ctl_puts("\r\n");
+        }
+    } else if (str_pfx(cmd, "msdc ")) {
+        uint32_t mhz = 0U;
+        const char *p = parse_u32(cmd + 5, &mhz);
+        if (!p) {
+            ctl_puts("ERR usage: msdc <350..520>\r\n");
+        } else {
+            int ok = hv_bus_set_msdc(mhz);
+            ctl_puts(ok ? "OK" : "ERR");
+            ctl_puts(" msdc="); ctl_putu(hv_pll_read_mhz(0x1000C354ULL));
+            ctl_puts(" temp_c="); ctl_puti(hv_cpufreq_get_temp_c());
+            ctl_puts("\r\n");
+        }
     } else if (str_eq(cmd, "wifilog")) {
         /* Read persistent mtk6631w.sys kernel log from EMI DRAM (0xB33FC000) */
         const volatile uint32_t *hdr = (const volatile uint32_t *)0xB33FC000ULL;
@@ -599,6 +711,7 @@ static void ctl_exec_cmd(void)
         int vst = hv_vbus_get_state();
         ctl_puts("up="); ctl_putu(up);
         ctl_puts(" cpu_mhz="); ctl_putu(hv_cpufreq_get_mhz());
+        ctl_puts(" gpu_mhz="); ctl_putu(hv_mali_get_mhz());
         ctl_puts(" temp_c="); ctl_puti(hv_cpufreq_get_temp_c());
         ctl_puts(" bat="); ctl_putu(hv_ec_get_bat_pct());
         ctl_puts(" ac="); ctl_putu(hv_ec_get_ac_online());

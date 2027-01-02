@@ -59,4 +59,6 @@ int  hv_vsdhci_mmio(struct hv_regs *regs, uint64_t ipa, uint32_t esr);
 void hv_vsdhci_phys_irq(void);
 void hv_vsdhci_timer_irq(void);
 void hv_mali_init(void);
+int  hv_mali_set_mhz(uint32_t mhz, uint32_t vcore_mv);
+uint32_t hv_mali_get_mhz(void);
 #endif
