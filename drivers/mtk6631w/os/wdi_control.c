@@ -230,7 +230,7 @@ void onyx_wdi_on_bss_beacon(struct ONYX_ADAPTER *pAd,
                             (unsigned)channel, (int)rssiDbm, (unsigned)len);
         }
         wdi_indicate_buf(ctx, NDIS_STATUS_WDI_INDICATION_BSS_ENTRY_LIST,
-                         WDI_PORT_ID_ADAPTER, WDI_TRANSACTION_ID_UNSOLICIT,
+                         ONYX_STA_PORT_ID, WDI_TRANSACTION_ID_UNSOLICIT,
                          NDIS_STATUS_SUCCESS, buf, len);
         WdiTlvFree(buf);
     } else {
