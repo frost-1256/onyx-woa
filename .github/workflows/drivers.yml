@@ -39,12 +39,14 @@ jobs:
         with:
           arch: amd64_arm64
 
-      - name: Compile onyxwifi.exe
+      - name: Compile onyxwifi.exe and onyx_usb_agent.exe
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force pkg\mtk6631w | Out-Null
           cl /nologo /W3 /O2 /MT /I drivers\mtk6631w\os\include drivers\mtk6631w\tools\onyxwifi.c /Fe:pkg\mtk6631w\onyxwifi.exe
           if ($LASTEXITCODE -ne 0) { throw "onyxwifi build failed" }
+          cl /nologo /W3 /O2 /MT tools\onyx-usb-agent\onyx_usb_agent.c /Fe:pkg\mtk6631w\onyx_usb_agent.exe /link kernel32.lib advapi32.lib user32.lib
+          if ($LASTEXITCODE -ne 0) { throw "onyx_usb_agent build failed" }
 
       - name: Package and Test-Sign
         shell: pwsh
