@@ -179,6 +179,9 @@ void scnFreeAllPendingScanRquests(IN struct ADAPTER *prAdapter)
 
 	prScanInfo = &(prAdapter->rWifiVar.rScanInfo);
 
+	if (LINK_IS_INVALID(&(prScanInfo->rPendingMsgList)))
+		return;
+
 	/* check for pending scanning requests */
 	while (!LINK_IS_EMPTY(&(prScanInfo->rPendingMsgList))) {
 
@@ -247,10 +250,12 @@ void scnUninit(IN struct ADAPTER *prAdapter)
 	LINK_INITIALIZE(&prScanInfo->rBSSDescList);
 
 #if (CFG_SUPPORT_WIFI_RNR == 1)
-	while (!LINK_IS_EMPTY(&prAdapter->rNeighborAPInfoList)) {
-		LINK_REMOVE_HEAD(&prAdapter->rNeighborAPInfoList,
-			prNeighborAPInfo, struct NEIGHBOR_AP_INFO *);
-		cnmMemFree(prAdapter, prNeighborAPInfo);
+	if (!LINK_IS_INVALID(&prAdapter->rNeighborAPInfoList)) {
+		while (!LINK_IS_EMPTY(&prAdapter->rNeighborAPInfoList)) {
+			LINK_REMOVE_HEAD(&prAdapter->rNeighborAPInfoList,
+				prNeighborAPInfo, struct NEIGHBOR_AP_INFO *);
+			cnmMemFree(prAdapter, prNeighborAPInfo);
+		}
 	}
 #endif
 }				/* end of scnUninit() */

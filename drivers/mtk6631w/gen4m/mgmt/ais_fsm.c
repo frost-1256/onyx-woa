@@ -574,8 +574,10 @@ void aisFsmUninit(IN struct ADAPTER *prAdapter, uint8_t ucBssIndex)
 	DEBUGFUNC("aisFsmUninit()");
 	DBGLOG(SW1, INFO, "->aisFsmUninit(%d)\n", ucBssIndex);
 
-	/* avoid that the prAisBssInfo is double freed */
-	if (aisGetAisBssInfo(prAdapter, ucBssIndex) == NULL)
+	/* avoid that the prAisBssInfo is double freed or uninit before init */
+	if (ucBssIndex >= KAL_AIS_NUM ||
+	    prAdapter->prAisBssInfo[ucBssIndex] == NULL ||
+	    aisGetAisBssInfo(prAdapter, ucBssIndex) == NULL)
 		return;
 
 	prAisFsmInfo = aisGetAisFsmInfo(prAdapter, ucBssIndex);
@@ -6324,6 +6326,9 @@ void aisFsmFlushRequest(IN struct ADAPTER *prAdapter, IN uint8_t ucBssIndex)
 	struct AIS_FSM_INFO *prAisFsmInfo;
 
 	prAisFsmInfo = aisGetAisFsmInfo(prAdapter, ucBssIndex);
+
+	if (LINK_IS_INVALID(&prAisFsmInfo->rPendingReqList))
+		return;
 
 	DBGLOG(AIS, INFO, "aisFsmFlushRequest %d\n",
 		prAisFsmInfo->rPendingReqList.u4NumElem);

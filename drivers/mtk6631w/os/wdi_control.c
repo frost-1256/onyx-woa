@@ -950,20 +950,31 @@ static NDIS_STATUS WdiOpenAdapter(NDIS_HANDLE MiniportAdapterContext,
         return status;
     }
 
-    /* Start PASSIVE_LEVEL control worker thread */
-    InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
-    ntSt = PsCreateSystemThread(&ctx->WorkThread, THREAD_ALL_ACCESS, &oa, NULL, NULL,
-                                WdiWorkThreadProc, ctx);
-    if (!NT_SUCCESS(ntSt)) {
-        onyx_log_printf("WDI: PsCreateSystemThread failed 0x%08x\n", (unsigned)ntSt);
+    /* Reset lifecycle flags in case OpenAdapter is called after a prior Close */
+    InterlockedExchange(&ctx->Closing, 0);
+    InterlockedExchange(&ctx->WorkStopping, 0);
+    KeClearEvent(&ctx->WorkStopEvent);
+
+    it = wdi_alloc_work(ONYX_WORK_OPEN_HW, WDI_PORT_ID_ADAPTER, 0);
+    if (!it) {
         NdisMDeregisterInterruptEx(ctx->InterruptHandle);
         ctx->InterruptHandle = NULL;
         onyx_adapter_unmap_hw(ctx->pAd);
         return NDIS_STATUS_RESOURCES;
     }
 
-    it = wdi_alloc_work(ONYX_WORK_OPEN_HW, WDI_PORT_ID_ADAPTER, 0);
-    if (!it) return NDIS_STATUS_RESOURCES;
+    /* Start PASSIVE_LEVEL control worker thread */
+    InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+    ntSt = PsCreateSystemThread(&ctx->WorkThread, THREAD_ALL_ACCESS, &oa, NULL, NULL,
+                                WdiWorkThreadProc, ctx);
+    if (!NT_SUCCESS(ntSt)) {
+        onyx_log_printf("WDI: PsCreateSystemThread failed 0x%08x\n", (unsigned)ntSt);
+        ExFreePoolWithTag(it, ONYX_WDI_TAG);
+        NdisMDeregisterInterruptEx(ctx->InterruptHandle);
+        ctx->InterruptHandle = NULL;
+        onyx_adapter_unmap_hw(ctx->pAd);
+        return NDIS_STATUS_RESOURCES;
+    }
 
     if (!wdi_queue_work(ctx, it))
         return NDIS_STATUS_FAILURE;
@@ -999,14 +1010,40 @@ static NDIS_STATUS WdiCloseAdapter(NDIS_HANDLE MiniportAdapterContext)
     onyx_log_printf("WDI: CloseAdapter\n");
     if (ctx) {
         InterlockedExchange(&ctx->Closing, 1);
+        InterlockedExchange(&ctx->HwRadioOn, 0);
+        InterlockedExchange(&ctx->SwRadioOn, 0);
         if (ctx->WorkThread) {
             LARGE_INTEGER to;
-            to.QuadPart = -50000000LL;
+            PVOID threadObj = NULL;
+            NTSTATUS refSt = ObReferenceObjectByHandle(
+                ctx->WorkThread, SYNCHRONIZE, *PsThreadType, KernelMode, &threadObj, NULL);
+            /* Allow up to 20s for any in-flight wlanAdapterStart/kalIoctl to finish */
+            to.QuadPart = -200000000LL;
             InterlockedExchange(&ctx->WorkStopping, 1);
             KeSetEvent(&ctx->WorkEvent, IO_NO_INCREMENT, FALSE);
             KeWaitForSingleObject(&ctx->WorkStopEvent, Executive, KernelMode, FALSE, &to);
+            if (NT_SUCCESS(refSt) && threadObj) {
+                to.QuadPart = -50000000LL;
+                KeWaitForSingleObject(threadObj, Executive, KernelMode, FALSE, &to);
+                ObDereferenceObject(threadObj);
+            }
             ZwClose(ctx->WorkThread);
             ctx->WorkThread = NULL;
+        }
+        /* Drain any unexecuted work items so pending OIDs complete and memory doesn't leak */
+        for (;;) {
+            KIRQL irql;
+            ONYX_WDI_WORK_ITEM *it = NULL;
+            KeAcquireSpinLock(&ctx->WorkLock, &irql);
+            if (!IsListEmpty(&ctx->WorkQueue)) {
+                PLIST_ENTRY e = RemoveHeadList(&ctx->WorkQueue);
+                it = CONTAINING_RECORD(e, ONYX_WDI_WORK_ITEM, Link);
+            }
+            KeReleaseSpinLock(&ctx->WorkLock, irql);
+            if (!it) break;
+            if (it->PendingOid)
+                complete_pending_oid(ctx, it->PendingOid, NDIS_STATUS_FAILURE);
+            ExFreePoolWithTag(it, ONYX_WDI_TAG);
         }
         if (ctx->pAd)
             onyx_gen4m_stop(ctx->pAd);
@@ -1024,6 +1061,8 @@ static VOID WdiFreeAdapter(NDIS_HANDLE MiniportAdapterContext)
     if (!ctx) return;
 
     if (g_ActiveWdiCtx == ctx) g_ActiveWdiCtx = NULL;
+    if (ctx->pAd)
+        onyx_gen4m_stop(ctx->pAd);
     if (ctx->InterruptHandle) {
         NdisMDeregisterInterruptEx(ctx->InterruptHandle);
         ctx->InterruptHandle = NULL;

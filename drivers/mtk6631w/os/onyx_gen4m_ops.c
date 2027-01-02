@@ -128,7 +128,7 @@ NTSTATUS onyx_gen4m_start(struct ONYX_ADAPTER *pAd, ULONG maxStage)
     NTSTATUS st;
     uint32_t rStatus;
 
-    if (!pAd) return STATUS_DEVICE_NOT_READY;
+    if (!pAd || pAd->Halting) return STATUS_DEVICE_NOT_READY;
     if (pAd->Running) return STATUS_SUCCESS;
     if (pAd->InitStage < 0) {
         onyx_log_printf("START: previous init failed (stage=%d err=0x%x)\n",
@@ -302,8 +302,10 @@ NTSTATUS onyx_gen4m_start(struct ONYX_ADAPTER *pAd, ULONG maxStage)
 void onyx_gen4m_stop(struct ONYX_ADAPTER *pAd)
 {
     if (!pAd) return;
-    pAd->Halting = 1;
-    pAd->Running = 0;
+    InterlockedExchange(&pAd->Halting, 1);
+    InterlockedExchange(&pAd->Running, 0);
+    InterlockedExchange(&pAd->IrqArmed, 0);
+    disable_irq_nosync(0);
     kalSetHalted(TRUE);
 
     if (pAd->prGlueInfo) {
@@ -312,21 +314,45 @@ void onyx_gen4m_stop(struct ONYX_ADAPTER *pAd)
         onyx_del_timer(&g->tickfn);
         if (g->hMainThread) {
             LARGE_INTEGER to;
-            to.QuadPart = -30000000LL;
+            PVOID threadObj = NULL;
+            NTSTATUS refSt = ObReferenceObjectByHandle(
+                g->hMainThread, SYNCHRONIZE, *PsThreadType, KernelMode, &threadObj, NULL);
+            to.QuadPart = -50000000LL; /* 5 seconds */
             set_bit(GLUE_FLAG_HALT_BIT, &g->ulFlag);
             wake_up_interruptible(&g->waitq);
             KeWaitForSingleObject(&g->rHaltComp.evt, Executive, KernelMode, FALSE, &to);
+            if (NT_SUCCESS(refSt) && threadObj) {
+                to.QuadPart = -30000000LL; /* 3 seconds */
+                KeWaitForSingleObject(threadObj, Executive, KernelMode, FALSE, &to);
+                ObDereferenceObject(threadObj);
+            }
             ZwClose(g->hMainThread);
             g->hMainThread = NULL;
         }
+        /* Ensure no in-flight ISR DPC or tickfn timer DPC still touches g */
+        KeFlushQueuedDpcs();
+
         if (g->prAdapter) {
-            wlanAdapterStop(g->prAdapter, FALSE);
+            if (pAd->FwLoaded) {
+                /* Only stop full NIC/MGMT stack if wlanAdapterStart() succeeded;
+                 * on failure wlanAdapterStart() already unwound RX/TX/SysSvc/mem
+                 * and never initialized MGMT/AIS/SCN lists. */
+                wlanAdapterStop(g->prAdapter, FALSE);
+            } else {
+                /* Clean up any HIF rings/tokens/SER timer initialized before failure */
+                halHifSwInfoUnInit(g);
+            }
+            pAd->FwLoaded = 0;
+            pAd->Associated = 0;
+            pAd->LinkUp = 0;
             wlanAdapterDestroy(g->prAdapter);
             g->prAdapter = NULL;
         }
         glClearHifInfo(g);
-        kalMemFreeWin(g, VIR_MEM_TYPE, sizeof(*g));
+        /* Flush any SER timer DPC cancelled during halHifSwInfoUnInit before freeing g */
+        KeFlushQueuedDpcs();
         pAd->prGlueInfo = NULL;
+        kalMemFreeWin(g, VIR_MEM_TYPE, sizeof(*g));
     }
 }
 

@@ -480,7 +480,7 @@ BOOLEAN onyx_axi_isr(struct ONYX_ADAPTER *pAd, PBOOLEAN pQueueDpc)
      * immediately at DIRQL to de-assert level-triggered GIC SPI 244! */
     onyx_hw_mask_irq(pAd);
 
-    if (!pAd || !pAd->IrqArmed || !prGlueInfo || !prGlueInfo->prAdapter ||
+    if (!pAd || pAd->Halting || !pAd->IrqArmed || !prGlueInfo || !prGlueInfo->prAdapter ||
         !prGlueInfo->prAdapter->fgIsFwDownloaded) {
         /* Exclusive SPI 244 was quiesced above; claim without queuing DPC. */
         return TRUE;
@@ -499,7 +499,7 @@ BOOLEAN onyx_axi_isr(struct ONYX_ADAPTER *pAd, PBOOLEAN pQueueDpc)
 /* Called at DISPATCH_LEVEL from NDIS MiniportInterruptDpc */
 void onyx_axi_dpc(struct ONYX_ADAPTER *pAd)
 {
-    struct GLUE_INFO *prGlueInfo = pAd->prGlueInfo;
+    struct GLUE_INFO *prGlueInfo = (pAd && !pAd->Halting) ? pAd->prGlueInfo : NULL;
     if (!prGlueInfo || (prGlueInfo->ulFlag & GLUE_FLAG_HALT))
         return;
 

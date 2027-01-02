@@ -606,8 +606,10 @@ static VOID OnyxHaltEx(NDIS_HANDLE MiniportAdapterContext, NDIS_HALT_ACTION Halt
     if (!pAd) return;
 
     onyx_log_printf("NDIS: HaltEx\n");
-    pAd->Halting = 1;
-    pAd->Running = 0;
+    InterlockedExchange(&pAd->Halting, 1);
+    InterlockedExchange(&pAd->Running, 0);
+    InterlockedExchange(&pAd->IrqArmed, 0);
+    disable_irq_nosync(0);
     kalSetHalted(TRUE);
 
     if (pAd->prGlueInfo) {
@@ -623,14 +625,21 @@ static VOID OnyxHaltEx(NDIS_HANDLE MiniportAdapterContext, NDIS_HALT_ACTION Halt
             ZwClose(g->hMainThread);
             g->hMainThread = NULL;
         }
+        KeFlushQueuedDpcs();
         if (g->prAdapter) {
-            wlanAdapterStop(g->prAdapter, FALSE);
+            if (pAd->FwLoaded) {
+                wlanAdapterStop(g->prAdapter, FALSE);
+            } else {
+                halHifSwInfoUnInit(g);
+            }
+            pAd->FwLoaded = 0;
             wlanAdapterDestroy(g->prAdapter);
             g->prAdapter = NULL;
         }
         glClearHifInfo(g);
-        kalMemFreeWin(g, VIR_MEM_TYPE, sizeof(*g));
+        KeFlushQueuedDpcs();
         pAd->prGlueInfo = NULL;
+        kalMemFreeWin(g, VIR_MEM_TYPE, sizeof(*g));
     }
 
     if (pAd->InterruptHandle) { NdisMDeregisterInterruptEx(pAd->InterruptHandle); pAd->InterruptHandle = NULL; }
