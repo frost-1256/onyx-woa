@@ -432,9 +432,11 @@ static int pll_step_locked(uint64_t con1_addr, uint32_t target_mhz, uint32_t min
 static int msdc1_is_high_speed(void)
 {
     uint32_t cfg = rd32(MSDC1_CFG);
+    uint32_t ckmod = (cfg >> 20) & 3U;
     uint32_t ckdiv = (cfg >> 8) & 0xFFFU;
-    /* SD mode (bit 0 = 1) and High-Speed divider (CKDIV <= 2 -> >= 25 MHz, never 400 kHz init) */
-    return ((cfg & 1U) != 0U) && (ckdiv <= 2U);
+    /* Only auto-OC MSDCPLL in 3.3V High-Speed fallback (CKMOD=0, CKDIV=1..2 -> 25..50 MHz).
+     * Keep exact 400 MHz (200 MHz source) for UHS-I SDR50/DDR50/SDR104 so CMD19 tuning stays locked! */
+    return ((cfg & 1U) != 0U) && (ckmod == 0U) && (ckdiv >= 1U) && (ckdiv <= 2U);
 }
 
 void hv_cpufreq_init(void)

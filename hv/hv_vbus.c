@@ -56,6 +56,8 @@ static struct {
     int       state;        /* HV_VBUS_OFF / HV_VBUS_ON / HV_VBUS_BLOCKED_EXT5V */
     uint32_t  is_wpc;
     uint32_t  inited;
+    uint32_t  aicr_override_ma;
+    uint32_t  last_aicr_ma;
 } vb;
 
 static void udelay(uint32_t us)
@@ -255,13 +257,20 @@ void hv_vbus_init(void)
         }
     }
 
-    /* Ensure TCPC VBUS detector is active for the safety interlock */
+    /* Disable TCPC auto-idle so I2C reads to 0x4E (VBUS/CC status) never NACK */
+    reg_upd(MT6370_TCPC, 0x9BU, 1U << 3, 0U);
+
+    /* Ensure TCPC ROLE_CONTROL is Sink Rd (0x0A) and VBUS detector is active */
+    if (vb.state != HV_VBUS_ON) {
+        reg_wr(MT6370_TCPC, 0x1AU, 0x0AU);
+    }
     uint8_t pwr = 0;
     if (reg_rd(MT6370_TCPC, 0x1EU, &pwr) && (pwr & (1U << 3)) == 0U) {
         reg_wr(MT6370_TCPC, 0x23U, 0x33U);
     }
     hv_unlock(&vb.lock);
 
+    hv_chg_maintain();
     hv_puts(COL_GREEN, "  [EL2] USB-C OTG VBUS: OFF by default (safe toggle in [KB] panel)\n");
 }
 
@@ -325,6 +334,91 @@ int hv_vbus_poll(void)
     return changed;
 }
 
+static void chg_apply_locked(void)
+{
+    if (!vb.inited || vb.state == HV_VBUS_ON) return;
+
+    uint8_t devid = 0;
+    if (!reg_rd(MT6370_PMU, 0x00U, &devid) || (devid & 0xF0U) != 0xE0U) return;
+
+    /* Keep TCPC awake & VBUS detect active */
+    reg_upd(MT6370_TCPC, 0x9BU, 1U << 3, 0U);
+    uint8_t pwr = 0, cc = 0;
+    if (reg_rd(MT6370_TCPC, 0x1EU, &pwr) && !(pwr & (1U << 3))) {
+        reg_wr(MT6370_TCPC, 0x23U, 0x33U);
+    }
+    (void)reg_rd(MT6370_TCPC, 0x1DU, &cc);
+
+    /* Choose input current limit (AICR) safely:
+     * MIVR = 4.50 V protects any host USB port from sagging, while allowing full
+     * charging current on USB 3.x / Type-C 1.5A / 3.0A / wall chargers even during USB Serial! */
+    uint32_t ma = vb.aicr_override_ma;
+    if (ma == 0U) {
+        uint32_t cc1 = cc & 3U;
+        uint32_t cc2 = (cc >> 2) & 3U;
+        uint32_t rp  = (cc1 > cc2) ? cc1 : cc2;
+        if (rp == 3U)      ma = 2000U;      /* Type-C 3.0A Rp */
+        else if (rp == 2U) ma = 1500U;      /* Type-C 1.5A Rp */
+        else               ma = 1200U;      /* Default USB / USB-A (MIVR 4.50V auto-limits if port is 500mA) */
+    }
+    if (ma < 500U)  ma = 500U;
+    if (ma > 2500U) ma = 2500U;
+    uint32_t aicr_code = (ma - 100U) / 50U;
+    if (aicr_code > 63U) aicr_code = 63U;
+
+    reg_upd(MT6370_PMU, 0x1DU, 1U << 7, 0U);                /* disable 40s charger WDT */
+    reg_upd(MT6370_PMU, 0x11U, 1U << 6, 0U);                /* HZ = 0 (allow charging) */
+    reg_upd(MT6370_PMU, 0x14U, 0xFEU, (uint8_t)(0x25U << 1)); /* VOREG = 4.27 V (Fire HD 8 spec) */
+    reg_upd(MT6370_PMU, 0x16U, 0xFEU, (uint8_t)(0x06U << 1)); /* VMIVR = 4.50 V (host port protection) */
+    reg_upd(MT6370_PMU, 0x17U, 0xFCU, (uint8_t)(19U << 2));   /* ICHG = 2000 mA */
+    /* IAICR = ma, AICR_EN = 1, ILIM_EN = 0 (do not let hardware ILIM clamp to 500 mA) */
+    reg_wr(MT6370_PMU, 0x13U, (uint8_t)((aicr_code << 2) | (1U << 1)));
+    /* TE_EN = 1, IINLMTSEL = 2 (AICR), CFO_EN = 1, CHG_EN = 1 */
+    reg_upd(MT6370_PMU, 0x12U, 0x1FU, 0x1BU);
+    vb.last_aicr_ma = 100U + aicr_code * 50U;
+}
+
+void hv_chg_maintain(void)
+{
+    hv_lock(&vb.lock);
+    chg_apply_locked();
+    hv_unlock(&vb.lock);
+}
+
+int hv_chg_set_aicr_ma(uint32_t ma)
+{
+    if (ma != 0U && (ma < 500U || ma > 2500U)) return 0;
+    hv_lock(&vb.lock);
+    vb.aicr_override_ma = ma;
+    chg_apply_locked();
+    hv_unlock(&vb.lock);
+    return 1;
+}
+
+void hv_chg_get_diag(uint8_t *pmu_out, uint8_t *tcpc_out, uint32_t *aicr_ma)
+{
+    static const uint8_t pmu_regs[10] = { 0x11, 0x12, 0x13, 0x14, 0x16, 0x17, 0x1D, 0x27, 0x4A, 0xD8 };
+    static const uint8_t tcpc_regs[4] = { 0x1A, 0x1D, 0x1E, 0x9B };
+    hv_lock(&vb.lock);
+    if (!vb.inited) i2c0_init();
+    if (pmu_out) {
+        for (uint32_t i = 0; i < 10U; ++i) {
+            uint8_t v = 0xFFU;
+            (void)reg_rd(MT6370_PMU, pmu_regs[i], &v);
+            pmu_out[i] = v;
+        }
+    }
+    if (tcpc_out) {
+        for (uint32_t i = 0; i < 4U; ++i) {
+            uint8_t v = 0xFFU;
+            (void)reg_rd(MT6370_TCPC, tcpc_regs[i], &v);
+            tcpc_out[i] = v;
+        }
+    }
+    if (aicr_ma) *aicr_ma = vb.last_aicr_ma;
+    hv_unlock(&vb.lock);
+}
+
 int hv_i2c0_rd_n(uint8_t dev, uint8_t reg, uint8_t *buf, uint32_t len)
 {
     int ok;
@@ -376,6 +470,14 @@ int  hv_vbus_toggle(void) { qemu_vbus = (qemu_vbus == HV_VBUS_ON) ? HV_VBUS_OFF 
 void hv_vbus_off(void) { qemu_vbus = HV_VBUS_OFF; }
 int  hv_vbus_get_state(void) { return qemu_vbus; }
 int  hv_vbus_poll(void) { return 0; }
+void hv_chg_maintain(void) {}
+int  hv_chg_set_aicr_ma(uint32_t ma) { (void)ma; return 1; }
+void hv_chg_get_diag(uint8_t *pmu_out, uint8_t *tcpc_out, uint32_t *aicr_ma)
+{
+    if (pmu_out) for (int i = 0; i < 10; ++i) pmu_out[i] = 0;
+    if (tcpc_out) for (int i = 0; i < 4; ++i) tcpc_out[i] = 0;
+    if (aicr_ma) *aicr_ma = 0;
+}
 int  hv_i2c0_rd_n(uint8_t dev, uint8_t reg, uint8_t *buf, uint32_t len) { (void)dev; (void)reg; (void)buf; (void)len; return 0; }
 int  hv_i2c0_rd(uint8_t dev, uint8_t reg, uint8_t *val) { (void)dev; (void)reg; *val = 0; return 0; }
 int  hv_i2c0_wr_n(uint8_t dev, const uint8_t *buf, uint32_t len) { (void)dev; (void)buf; (void)len; return 0; }

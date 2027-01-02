@@ -212,15 +212,24 @@ int hv_ec_poll(void)
     uint32_t prev_pct = ec.bat_pct;
     uint32_t prev_ac  = ec.ac_online;
 
+    /* 0. Maintain MT6370 charger configuration (AICR/MIVR/CHG_EN) when not in OTG boost */
+    if (hv_vbus_get_state() != HV_VBUS_ON) {
+        hv_chg_maintain();
+    }
+
     /* 1. Read AC / external VBUS presence (excluding our own OTG boost) */
-    uint8_t tcpc_pwr = 0, chg_reg = 0;
+    uint8_t tcpc_pwr = 0, chg_reg = 0, ovp_reg = 0;
     uint32_t ac = 0U, chg_stat = 0U;
-    if (hv_i2c0_rd(MT6370_TCPC, 0x1EU, &tcpc_pwr)) {
-        if ((tcpc_pwr & (1U << 2)) && hv_vbus_get_state() != HV_VBUS_ON) ac = 1U;
+    int otg = (hv_vbus_get_state() == HV_VBUS_ON);
+    if (!otg && hv_i2c0_rd(MT6370_TCPC, 0x1EU, &tcpc_pwr)) {
+        if (tcpc_pwr & (1U << 2)) ac = 1U;
+    }
+    if (!otg && hv_i2c0_rd(MT6370_PMU, 0xD8U, &ovp_reg)) {
+        if ((ovp_reg & (1U << 4)) == 0U) ac = 1U; /* bit 4 = VBUS_UVP (0 = VBUS good) */
     }
     if (hv_i2c0_rd(MT6370_PMU, MT6370_CHG_STAT, &chg_reg)) {
         chg_stat = (chg_reg >> 6) & 3U;
-        if (chg_stat == 1U || chg_stat == 2U) ac = 1U;
+        if (!otg && (chg_stat == 1U || chg_stat == 2U)) ac = 1U;
     }
 
     /* 2. Read completed MT6370 VBAT ADC (non-blocking) and kick next conversion */
@@ -406,6 +415,8 @@ void hv_ec_init(void)
 uint32_t hv_ec_get_bat_pct(void)  { return ec.bat_pct; }
 uint32_t hv_ec_get_ac_online(void){ return ec.ac_online; }
 uint32_t hv_ec_get_bl_pct(void)   { return ec.bl_pct; }
+uint32_t hv_ec_get_bat_mv(void)   { return ec.bat_volt_mv; }
+int32_t  hv_ec_get_bat_ma(void)   { return ec.bat_cur_ma; }
 
 #else
 void hv_ec_init(void) { ec.bat_pct = 85; ec.bat_volt_mv = 4050; ec.bat_rem_mah = 3877; ec.bl_pct = 80; ec.bl_raw = 1092; }
@@ -417,4 +428,6 @@ void hv_ec_step_bl(int32_t delta_pct) { (void)delta_pct; }
 uint32_t hv_ec_get_bat_pct(void)  { return ec.bat_pct; }
 uint32_t hv_ec_get_ac_online(void){ return ec.ac_online; }
 uint32_t hv_ec_get_bl_pct(void)   { return ec.bl_pct; }
+uint32_t hv_ec_get_bat_mv(void)   { return ec.bat_volt_mv; }
+int32_t  hv_ec_get_bat_ma(void)   { return ec.bat_cur_ma; }
 #endif

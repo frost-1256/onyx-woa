@@ -95,12 +95,14 @@ void hv_handle_sync_lower(struct hv_regs *regs) {
                 hv_usb_cdc_stop();
                 hv_audio_shutdown();
                 hv_vbus_off();
+                hv_vsdhci_shutdown(0);
                 hv_smc_call(0x84000008ULL, 0, 0, 0);
                 for (;;) __asm__ volatile("wfi");
             case 0x84000009U: /* SYSTEM_RESET */
                 hv_usb_cdc_stop();
                 hv_audio_shutdown();
                 hv_vbus_off();
+                hv_vsdhci_shutdown(1);
                 hv_smc_call(0x84000009ULL, 0, 0, 0);
                 for (;;) __asm__ volatile("wfi");
             default:
@@ -130,6 +132,7 @@ void hv_handle_sync_lower(struct hv_regs *regs) {
             hv_usb_cdc_stop();
             hv_audio_shutdown();
             hv_vbus_off();
+            hv_vsdhci_shutdown(1);
             hv_smc_call(0x84000009ULL, 0, 0, 0);
             return;
         }

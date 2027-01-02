@@ -85,6 +85,9 @@ int  hv_vbus_toggle(void);
 void hv_vbus_off(void);
 int  hv_vbus_get_state(void);
 int  hv_vbus_poll(void);
+void hv_chg_maintain(void);
+int  hv_chg_set_aicr_ma(uint32_t ma);
+void hv_chg_get_diag(uint8_t *pmu_out, uint8_t *tcpc_out, uint32_t *aicr_ma);
 int  hv_i2c0_rd_n(uint8_t dev, uint8_t reg, uint8_t *buf, uint32_t len);
 int  hv_i2c0_rd(uint8_t dev, uint8_t reg, uint8_t *val);
 int  hv_i2c0_wr_n(uint8_t dev, const uint8_t *buf, uint32_t len);
@@ -101,6 +104,8 @@ void     hv_ec_step_bl(int32_t delta_pct);
 uint32_t hv_ec_get_bat_pct(void);
 uint32_t hv_ec_get_ac_online(void);
 uint32_t hv_ec_get_bl_pct(void);
+uint32_t hv_ec_get_bat_mv(void);
+int32_t  hv_ec_get_bat_ma(void);
 
 /* ---- hv_accel.c: MC3416 3-axis accelerometer on I2C2 (0x4C) ---- */
 void hv_accel_init(void);

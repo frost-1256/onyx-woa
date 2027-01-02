@@ -386,8 +386,8 @@ static const uint8_t dev_qual_single[10] = {
 static uint8_t cfg_buf[CFG_DUAL_LEN];
 
 static const uint8_t cfg_dual_tmpl[CFG_DUAL_LEN] = {
-    /* Config descriptor (9) */
-    9, 2, LO(CFG_DUAL_LEN), HI(CFG_DUAL_LEN), 4, 1, 0, 0xC0, 0,
+    /* Config descriptor (9): Bus-Powered (0x80), 500 mA (250 * 2 mA) so host PC grants full USB power */
+    9, 2, LO(CFG_DUAL_LEN), HI(CFG_DUAL_LEN), 4, 1, 0, 0x80, 250,
     /* Function 0: ACM0 - Windows COMx bridge (IF 0 & 1) */
     8, 0x0B, 0, 2, 0x02, 0x02, 0x01, 4,
     9, 4, 0, 0, 1, 0x02, 0x02, 0x01, 4,
@@ -413,7 +413,7 @@ static const uint8_t cfg_dual_tmpl[CFG_DUAL_LEN] = {
 };
 
 static const uint8_t cfg_single_tmpl[CFG_SINGLE_LEN] = {
-    9, 2, LO(CFG_SINGLE_LEN), HI(CFG_SINGLE_LEN), 2, 1, 0, 0xC0, 0,
+    9, 2, LO(CFG_SINGLE_LEN), HI(CFG_SINGLE_LEN), 2, 1, 0, 0x80, 250,
     9, 4, 0, 0, 1, 0x02, 0x02, 0x01, 4,
     5, 0x24, 0x00, 0x10, 0x01,
     5, 0x24, 0x01, 0x00, 1,
@@ -577,7 +577,61 @@ static void ctl_exec_cmd(void)
     if (str_eq(cmd, "ping")) {
         ctl_puts("pong\r\n");
     } else if (str_eq(cmd, "help")) {
-        ctl_puts("cmds: ping status clk \"cpu <mhz> [mv]\" \"gpu <mhz> [mv]\" \"mm <mhz>\" \"main <mhz>\" \"msdc <mhz>\" wifilog vbus \"vbus off\" reboot poweroff help\r\n");
+        ctl_puts("cmds: ping status clk chg \"chg <ma>\" sdhci \"cpu/gpu/mm/main/msdc\" wifilog vbus \"vbus off\" reboot poweroff help\r\n");
+    } else if (str_eq(cmd, "chg")) {
+        uint8_t pmu[10], tcpc[4];
+        uint32_t aicr = 0U;
+        hv_chg_get_diag(pmu, tcpc, &aicr);
+        ctl_puts("bat="); ctl_putu(hv_ec_get_bat_pct());
+        ctl_puts("% mv="); ctl_putu(hv_ec_get_bat_mv());
+        ctl_puts(" ma="); ctl_puti(hv_ec_get_bat_ma());
+        ctl_puts(" ac="); ctl_putu(hv_ec_get_ac_online());
+        ctl_puts(" aicr="); ctl_putu(aicr);
+        ctl_puts(" c1="); ctl_puthex(pmu[0]);
+        ctl_puts(" c2="); ctl_puthex(pmu[1]);
+        ctl_puts(" c3="); ctl_puthex(pmu[2]);
+        ctl_puts(" c4="); ctl_puthex(pmu[3]);
+        ctl_puts(" c6="); ctl_puthex(pmu[4]);
+        ctl_puts(" c7="); ctl_puthex(pmu[5]);
+        ctl_puts(" wdt="); ctl_puthex(pmu[6]);
+        ctl_puts(" usb="); ctl_puthex(pmu[7]);
+        ctl_puts(" st="); ctl_puthex(pmu[8]);
+        ctl_puts(" ovp="); ctl_puthex(pmu[9]);
+        ctl_puts(" tc_rc="); ctl_puthex(tcpc[0]);
+        ctl_puts(" tc_cc="); ctl_puthex(tcpc[1]);
+        ctl_puts(" tc_pw="); ctl_puthex(tcpc[2]);
+        ctl_puts(" tc_9b="); ctl_puthex(tcpc[3]);
+        ctl_puts("\r\n");
+    } else if (str_pfx(cmd, "chg ")) {
+        uint32_t ma = 0U;
+        const char *p = parse_u32(cmd + 4, &ma);
+        if (!p) {
+            ctl_puts("ERR usage: chg <0(auto) or 500..2500>\r\n");
+        } else {
+            int ok = hv_chg_set_aicr_ma(ma);
+            ctl_puts(ok ? "OK" : "ERR");
+            ctl_puts(" bat_ma="); ctl_puti(hv_ec_get_bat_ma());
+            ctl_puts(" ac="); ctl_putu(hv_ec_get_ac_online());
+            ctl_puts("\r\n");
+        }
+    } else if (str_eq(cmd, "sdhci")) {
+        uint32_t d[14];
+        hv_vsdhci_get_diag(d, 14U);
+        ctl_puts("cfg="); ctl_puthex(d[0]);
+        ctl_puts(" ps="); ctl_puthex(d[1]);
+        ctl_puts(" iocon="); ctl_puthex(d[2]);
+        ctl_puts(" top_c="); ctl_puthex(d[3]);
+        ctl_puts(" top_cmd="); ctl_puthex(d[4]);
+        ctl_puts(" vmc_h="); ctl_puthex(d[5]);
+        ctl_puts(" hc2="); ctl_puthex(d[6]);
+        ctl_puts(" flg="); ctl_puthex(d[7]);
+        ctl_puts(" tap="); ctl_putu(d[8]);
+        ctl_puts(" rmap="); ctl_puthex(d[9]);
+        ctl_puts(" fmap="); ctl_puthex(d[10]);
+        ctl_puts(" c11_19="); ctl_puthex(d[11]);
+        ctl_puts(" crc="); ctl_puthex(d[12]);
+        ctl_puts(" drv="); ctl_puthex(d[13]);
+        ctl_puts("\r\n");
     } else if (str_eq(cmd, "clk")) {
         uint32_t vp = 0U, vs = 0U, vc = 0U;
         hv_cpufreq_get_voltages(&vp, &vs, &vc);
@@ -1822,6 +1876,7 @@ void hv_usb_cdc_timer(void)
     if (action) {
         hv_audio_shutdown();
         hv_vbus_off();
+        hv_vsdhci_shutdown(action == 1U ? 1 : 0);
         hv_smc_call(action == 2U ? 0x84000008ULL : 0x84000009ULL, 0, 0, 0);
         for (;;) __asm__ volatile("wfi");
     }
