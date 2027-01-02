@@ -13,6 +13,9 @@
 
 #define OSK_FB_BASE     0xB7C38000ULL
 #define OVL_SRC_CON     0x1400B02CULL
+#define C_TRANS         0x00000000U
+
+#if 0 /* Floating [KB] overlay retired: native Windows Touch Keyboard & brightness are active */
 #define OVL_L0_CON      0x1400B030ULL
 #define OVL_L3_CON      0x1400B090ULL
 #define OVL_L3_SIZE     0x1400B098ULL
@@ -635,67 +638,24 @@ void hv_osk_filter(struct vt_frame *f)
     for (uint32_t i = 0; i < f->n; ++i) mask |= (1U << (f->p[i].id & 0x1FU));
     osk.prev_pass_mask = mask;
 }
+#endif
 
-void hv_osk_refresh_bar_locked(void)
+void hv_osk_filter(struct vt_frame *f)
 {
-    if (osk.visible) {
-        draw_utility_bar();
-    }
+    (void)f;
 }
 
-void hv_osk_refresh_bar(void)
-{
-    hv_lock(&hv_vt_lock);
-    hv_osk_refresh_bar_locked();
-    hv_unlock(&hv_vt_lock);
-}
-
-void hv_osk_set_ready(int ready)
-{
-    uint32_t r = ready ? 1U : 0U;
-    if (osk.ready == r) return;
-    osk.ready = r;
-    if (!r) {
-        release_active_key();
-        osk.grab_id = -1;
-        osk.prev_pass_mask = 0;
-    }
-    draw_kb_button();
-}
+void hv_osk_refresh_bar_locked(void) {}
+void hv_osk_refresh_bar(void) {}
+void hv_osk_set_ready(int ready) { (void)ready; }
 
 void hv_osk_init(void)
 {
-    osk.visible = 0;
-    osk.ready = 0;
-    osk.prev_pass_mask = 0;
-    osk.mod_latch = 0;
-    osk.held_mod = 0;
-    osk.held_key = 0;
-    osk.grab_id = -1;
-    osk.active_key = -1;
-
-    /* Clear entire Layer 3 surface to transparent black before showing [KB] */
-    fill_rect(0U, 0U, HV_FB_W, HV_FB_H, C_TRANS);
+    volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)OSK_FB_BASE;
+    for (uint32_t i = 0; i < HV_FB_W * HV_FB_H; ++i) fb[i] = C_TRANS;
     hv_dsb();
-
 #ifndef HV_QEMU_TEST
-    /* Ensure DISP_OVL0 Layer 3 is enabled at 0xB7C38000 with per-pixel alpha blending */
-    uint32_t src_con = rd32(OVL_SRC_CON);
-    uint32_t l3_addr = rd32(OVL_L3_ADDR);
-    if (l3_addr != (uint32_t)OSK_FB_BASE || !(src_con & (1U << 3))) {
-        uint32_t l0_fmt = rd32(OVL_L0_CON) & ~0x1FFU;
-        wr32(OVL_L3_CON,   l0_fmt | (1U << 8) | 0xFFU);
-        wr32(OVL_L3_SIZE,  (HV_FB_H << 16) | HV_FB_W);
-        wr32(OVL_L3_OFF,   0U);
-        wr32(OVL_L3_PITCH, HV_FB_W * 4U);
-        wr32(OVL_L3_ADDR,  (uint32_t)OSK_FB_BASE);
-        wr32(OVL_SRC_CON,  src_con | (1U << 3));
-    } else {
-        wr32(OVL_L3_CON,   (rd32(OVL_L3_CON) & ~0x1FFU) | (1U << 8) | 0xFFU);
-        wr32(OVL_L3_PITCH, rd32(OVL_L3_PITCH) & ~(1U << 28));
-    }
+    clr32(OVL_SRC_CON, 1U << 3);
     hv_dsb();
 #endif
-
-    draw_kb_button();
 }
