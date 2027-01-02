@@ -360,7 +360,8 @@ static void wdi_drain_tx_queues(ONYX_WDI_CTX *ctx)
 
 static VOID WdiTxAbort(TAL_TXRX_HANDLE h, WDI_PORT_ID portId, WDI_PEER_ID peerId, NDIS_STATUS *pSt)
 {
-    (void)h; (void)portId; (void)peerId;
+    (void)h;
+    onyx_log_printf("WDI DATA: TxAbort port=%u peer=%u\n", (unsigned)portId, (unsigned)peerId);
     if (pSt) *pSt = NDIS_STATUS_SUCCESS;
 }
 
@@ -575,7 +576,7 @@ static VOID WdiRxStop(TAL_TXRX_HANDLE h, WDI_PORT_ID portId, NDIS_STATUS *pSt)
 {
     ONYX_WDI_CTX *ctx = (ONYX_WDI_CTX *)h;
     KIRQL irql;
-    (void)portId;
+    onyx_log_printf("WDI DATA: RxStop port=%u\n", (unsigned)portId);
     if (ctx) {
         KeAcquireSpinLock(&ctx->DataLock, &irql);
         ctx->RxStopped = TRUE;
@@ -589,7 +590,7 @@ static VOID WdiRxFlush(TAL_TXRX_HANDLE h, WDI_PORT_ID portId)
     ONYX_WDI_CTX *ctx = (ONYX_WDI_CTX *)h;
     PNET_BUFFER_LIST drained = NULL;
     KIRQL irql;
-    (void)portId;
+    onyx_log_printf("WDI DATA: RxFlush port=%u\n", (unsigned)portId);
     if (!ctx) return;
     KeAcquireSpinLock(&ctx->DataLock, &irql);
     drained = ctx->RxQueueHead;
@@ -603,7 +604,7 @@ static VOID WdiRxRestart(TAL_TXRX_HANDLE h, WDI_PORT_ID portId)
 {
     ONYX_WDI_CTX *ctx = (ONYX_WDI_CTX *)h;
     KIRQL irql;
-    (void)portId;
+    onyx_log_printf("WDI DATA: RxRestart port=%u\n", (unsigned)portId);
     if (ctx) {
         KeAcquireSpinLock(&ctx->DataLock, &irql);
         ctx->RxStopped = FALSE;
@@ -686,11 +687,13 @@ static VOID WdiTalTxRxDeletePort(TAL_TXRX_HANDLE h, WDI_PORT_ID portId)
 
 static VOID WdiTalTxRxSetPortOpMode(TAL_TXRX_HANDLE h, WDI_PORT_ID portId, WDI_OPERATION_MODE opMode)
 {
-    (void)h; (void)portId; (void)opMode;
+    (void)h;
+    onyx_log_printf("WDI DATA: SetPortOpMode port=%u opMode=0x%x\n", (unsigned)portId, (unsigned)opMode);
 }
 
 static VOID WdiTalTxRxResetPort(TAL_TXRX_HANDLE h, WDI_PORT_ID portId)
 {
+    onyx_log_printf("WDI DATA: ResetPort port=%u\n", (unsigned)portId);
     WdiRxFlush(h, portId);
 }
 

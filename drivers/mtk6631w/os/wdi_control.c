@@ -1043,13 +1043,14 @@ static VOID WdiFreeAdapter(NDIS_HANDLE MiniportAdapterContext)
 static VOID WdiHaltEx(NDIS_HANDLE ctx, NDIS_HALT_ACTION act)
 {
     (void)ctx; (void)act;
-    onyx_log_printf("WDI: HaltEx\n");
+    onyx_log_printf("WDI: HaltEx act=%u\n", (unsigned)act);
 }
 
 static NDIS_STATUS WdiPause(NDIS_HANDLE Ctx, PNDIS_MINIPORT_PAUSE_PARAMETERS p)
 {
     ONYX_WDI_CTX *ctx = (ONYX_WDI_CTX *)Ctx;
     (void)p;
+    onyx_log_printf("WDI: Pause\n");
     if (ctx) {
         InterlockedExchange(&ctx->Paused, 1);
         if (ctx->pAd) onyx_adapter_set_paused(ctx->pAd, TRUE);
@@ -1060,6 +1061,7 @@ static NDIS_STATUS WdiPause(NDIS_HANDLE Ctx, PNDIS_MINIPORT_PAUSE_PARAMETERS p)
 static NDIS_STATUS WdiPostPause(NDIS_HANDLE Ctx, PNDIS_MINIPORT_PAUSE_PARAMETERS p)
 {
     (void)Ctx; (void)p;
+    onyx_log_printf("WDI: PostPause\n");
     return NDIS_STATUS_SUCCESS;
 }
 
@@ -1067,6 +1069,7 @@ static NDIS_STATUS WdiRestart(NDIS_HANDLE Ctx, PNDIS_MINIPORT_RESTART_PARAMETERS
 {
     ONYX_WDI_CTX *ctx = (ONYX_WDI_CTX *)Ctx;
     (void)p;
+    onyx_log_printf("WDI: Restart\n");
     if (ctx) {
         InterlockedExchange(&ctx->Paused, 0);
         if (ctx->pAd) onyx_adapter_set_paused(ctx->pAd, FALSE);
@@ -1077,30 +1080,35 @@ static NDIS_STATUS WdiRestart(NDIS_HANDLE Ctx, PNDIS_MINIPORT_RESTART_PARAMETERS
 static NDIS_STATUS WdiPostRestart(NDIS_HANDLE Ctx, PNDIS_MINIPORT_RESTART_PARAMETERS p)
 {
     (void)Ctx; (void)p;
+    onyx_log_printf("WDI: PostRestart\n");
     return NDIS_STATUS_SUCCESS;
 }
 
 static VOID WdiShutdownEx(NDIS_HANDLE Ctx, NDIS_SHUTDOWN_ACTION act)
 {
-    (void)Ctx; (void)act;
+    (void)Ctx;
+    onyx_log_printf("WDI: ShutdownEx act=%u\n", (unsigned)act);
 }
 
 static VOID WdiPnPEventNotify(NDIS_HANDLE Ctx, PNET_DEVICE_PNP_EVENT ev)
 {
-    (void)Ctx; (void)ev;
+    (void)Ctx;
+    onyx_log_printf("WDI: PnPEvent ev=%u\n", ev ? (unsigned)ev->DevicePnPEvent : 999U);
 }
 
 static NDIS_STATUS WdiHangDiagnose(NDIS_HANDLE Ctx, eDiagnoseLevel lvl,
                                    UINT32 bufSz, UINT8 *blob, UINT32 *outSz)
 {
-    (void)Ctx; (void)lvl; (void)bufSz; (void)blob;
+    (void)Ctx; (void)bufSz; (void)blob;
+    onyx_log_printf("WDI: HangDiagnose lvl=%u\n", (unsigned)lvl);
     if (outSz) *outSz = 0;
     return NDIS_STATUS_SUCCESS;
 }
 
 static VOID WdiCancelOidRequest(NDIS_HANDLE Ctx, PVOID RequestId)
 {
-    (void)Ctx; (void)RequestId;
+    (void)Ctx;
+    onyx_log_printf("WDI: CancelOidRequest id=%p\n", RequestId);
 }
 
 /* -------------------------------------------------------------------------
@@ -1152,20 +1160,31 @@ static NDIS_STATUS WdiOidRequest(NDIS_HANDLE MiniportAdapterContext, PNDIS_OID_R
     ULONG tlvLen;
 
     if (!ctx || !Req) return NDIS_STATUS_INVALID_PARAMETER;
-    if (Req->RequestType != NdisRequestMethod)
+    if (Req->RequestType != NdisRequestMethod) {
+        onyx_log_printf("WDI OID: non-method reqType=%u oid=0x%08x\n",
+                        (unsigned)Req->RequestType,
+                        (unsigned)Req->DATA.QUERY_INFORMATION.Oid);
         return NDIS_STATUS_NOT_SUPPORTED;
+    }
 
     oid   = Req->DATA.METHOD_INFORMATION.Oid;
     inBuf = (uint8_t *)Req->DATA.METHOD_INFORMATION.InformationBuffer;
     inLen = Req->DATA.METHOD_INFORMATION.InputBufferLength;
 
-    if (!inBuf || inLen < sizeof(WDI_MESSAGE_HEADER))
+    if (!inBuf || inLen < sizeof(WDI_MESSAGE_HEADER)) {
+        onyx_log_printf("WDI OID: short oid=0x%08x inLen=%u outLen=%u\n",
+                        (unsigned)oid, (unsigned)inLen,
+                        (unsigned)Req->DATA.METHOD_INFORMATION.OutputBufferLength);
         return NDIS_STATUS_INVALID_LENGTH;
+    }
 
     hdr    = (const WDI_MESSAGE_HEADER *)inBuf;
     tlvBuf = inBuf + sizeof(WDI_MESSAGE_HEADER);
     tlvLen = inLen - (ULONG)sizeof(WDI_MESSAGE_HEADER);
     Req->DATA.METHOD_INFORMATION.BytesRead = inLen;
+    onyx_log_printf("WDI OID IN: oid=0x%08x port=%u tx=%u in=%u out=%u\n",
+                    (unsigned)oid, (unsigned)hdr->PortId, (unsigned)hdr->TransactionId,
+                    (unsigned)inLen, (unsigned)Req->DATA.METHOD_INFORMATION.OutputBufferLength);
 
     switch (oid) {
     case OID_WDI_TASK_OPEN: {
