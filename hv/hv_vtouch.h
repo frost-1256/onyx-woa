@@ -128,6 +128,7 @@ void hv_connsys_get_bt_handoff(uint32_t *seq_ack_flags, int32_t *bt_rc, uint32_t
 void     hv_usb_cdc_init(void);
 void     hv_usb_cdc_set_host_mode(int host);
 void     hv_usb_cdc_stop(void);
+void     hv_usb_cdc_phys_irq(void);
 void     hv_usb_cdc_timer(void);
 int      hv_usb_cdc_mmio(struct hv_regs *regs, uint64_t ipa, uint32_t esr);
 uint32_t hv_usb_cdc_h2g_avail(void);

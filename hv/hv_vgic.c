@@ -414,6 +414,7 @@ void hv_handle_irq(struct hv_regs *regs) {
     }
     if (g_vgic.owned[w] & b) {  /* set once, before the line is enabled */
         if (intid == 56U) hv_vsdhci_phys_irq();
+        if (intid == 48U) hv_usb_cdc_phys_irq();
         if (intid == 26U) hv_timer_irq();
         icc_write_dir(intid);
         return;

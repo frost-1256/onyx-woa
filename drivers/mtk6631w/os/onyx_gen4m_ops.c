@@ -365,10 +365,12 @@ NTSTATUS onyx_gen4m_scan(struct ONYX_ADAPTER *pAd, const ONYX_WDI_SCAN_PARAMS *r
         uint32_t out = 0;
         for (uint32_t i = 0; i < cnt; i++) {
             uint32_t sl = req->Ssids[i].Len;
+            /* Skip 0-length wildcard SSID so ais_fsm uses SCAN_REQ_SSID_WILDCARD (u4SsidNum=0) */
+            if (sl == 0)
+                continue;
             if (sl > 32) sl = 32;
             rScanReq->rSsid[out].u4SsidLen = sl;
-            if (sl > 0)
-                RtlCopyMemory(rScanReq->rSsid[out].aucSsid, req->Ssids[i].Ssid, sl);
+            RtlCopyMemory(rScanReq->rSsid[out].aucSsid, req->Ssids[i].Ssid, sl);
             out++;
         }
         rScanReq->u4SsidNum = out;

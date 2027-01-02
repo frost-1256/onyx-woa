@@ -215,16 +215,20 @@ void onyx_wdi_on_bss_beacon(struct ONYX_ADAPTER *pAd,
     beacon_cache_update(ctx, bssid, isProbeResp, channel, is5g ? TRUE : FALSE,
                         rssiDbm, (uint64_t)sysTime.QuadPart, body, bodyLen);
 
-    if (WdiTlvGenBssEntryListSingle(ctx->PeerWdiVersion, bssid, isProbeResp,
+    NDIS_STATUS tlvSt = WdiTlvGenBssEntryListSingle(ctx->PeerWdiVersion, bssid, isProbeResp,
                                     body, bodyLen, rssiDbm,
                                     onyx_rssi_to_link_quality(rssiDbm),
                                     channel, is5g ? TRUE : FALSE,
                                     (uint64_t)sysTime.QuadPart,
-                                    &buf, &len) == NDIS_STATUS_SUCCESS && buf) {
+                                    &buf, &len);
+    if (tlvSt == NDIS_STATUS_SUCCESS && buf) {
         wdi_indicate_buf(ctx, NDIS_STATUS_WDI_INDICATION_BSS_ENTRY_LIST,
                          WDI_PORT_ID_ADAPTER, WDI_TRANSACTION_ID_UNSOLICIT,
                          NDIS_STATUS_SUCCESS, buf, len);
         WdiTlvFree(buf);
+    } else {
+        onyx_log_printf("WDI: BSS_ENTRY TLV gen failed st=0x%x ch=%u len=%u\n",
+                        tlvSt, (unsigned)channel, bodyLen);
     }
 }
 

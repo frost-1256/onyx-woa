@@ -148,6 +148,9 @@ uint32_t hv_usb_cdc_g2h_write(const uint8_t *src, uint32_t len)
 #define U3D_QCR0                0x0400U
 #define U3D_QCR1                0x0404U
 #define U3D_QCR3                0x040CU
+#define U3D_QFCR                0x0428U
+#define U3D_TXQHIAR1            0x0484U
+#define U3D_RXQHIAR1            0x04C4U
 #define U3D_TXQCSR1             0x0510U
 #define U3D_TXQSAR1             0x0514U
 #define U3D_TXQCPR1             0x0518U
@@ -179,6 +182,8 @@ uint32_t hv_usb_cdc_g2h_write(const uint8_t *src, uint32_t len)
 #define MU3D_EP_RXCR0(ep)       (U3D_RX1CSR0 + ((ep) - 1U) * 0x10U)
 #define MU3D_EP_RXCR1(ep)       (U3D_RX1CSR1 + ((ep) - 1U) * 0x10U)
 #define MU3D_EP_RXCR2(ep)       (U3D_RX1CSR2 + ((ep) - 1U) * 0x10U)
+#define USB_QMU_TQHIAR(ep)      (U3D_TXQHIAR1 + ((ep) - 1U) * 4U)
+#define USB_QMU_RQHIAR(ep)      (U3D_RXQHIAR1 + ((ep) - 1U) * 4U)
 #define USB_QMU_TQCSR(ep)       (U3D_TXQCSR1 + ((ep) - 1U) * 0x10U)
 #define USB_QMU_TQSAR(ep)       (U3D_TXQSAR1 + ((ep) - 1U) * 0x10U)
 #define USB_QMU_TQCPR(ep)       (U3D_TXQCPR1 + ((ep) - 1U) * 0x10U)
@@ -278,10 +283,13 @@ uint32_t hv_usb_cdc_g2h_write(const uint8_t *src, uint32_t len)
 #define U2_PORT_RG_IDDIG        (1U << 12)
 #define U2_PORT_FORCE_IDDIG     (1U << 11)
 #define U2_PORT_VBUSVALID       (1U << 9)
+#define U2_PORT_OTG_SEL         (1U << 7)
 #define U2_PORT_HOST            (1U << 2)
 #define U2_PORT_PDN             (1U << 1)
 #define U2_PORT_DIS             (1U << 0)
 #define U2_PORT_HOST_SEL        (U2_PORT_VBUSVALID | U2_PORT_HOST)
+
+#define MTU3_INTID              48U     /* GIC SPI 16 (32 + 16), active-low via MT_SYSIRQ */
 
 #define GPD_HWO                 (1U << 0)
 #define GPD_IOC                 (1U << 7)
@@ -469,6 +477,10 @@ static struct {
     uint32_t  ep_out_halt[3];
     /* Counters */
     uint64_t  boot_cntpct;
+    uint32_t  irq_cnt;
+    uint32_t  ep0_setup_cnt;
+    uint32_t  reset_cnt;
+    uint32_t  speed_cnt;
     uint32_t  h2g_rx_bytes;
     uint32_t  h2g_drop_bytes;
     uint32_t  g2h_tx_bytes;
@@ -565,6 +577,9 @@ static void ctl_exec_cmd(void)
         ctl_puts(" dual="); ctl_putu(c.dual_acm);
         ctl_puts(" cfg="); ctl_putu(c.configured);
         ctl_puts(" spd="); ctl_puts(c.speed == DEV_SPEED_HS ? "HS" : "FS");
+        ctl_puts(" irq="); ctl_putu(c.irq_cnt);
+        ctl_puts(" sup="); ctl_putu(c.ep0_setup_cnt);
+        ctl_puts(" rst="); ctl_putu(c.reset_cnt);
         ctl_puts(" dtr0="); ctl_putu(c.dtr_rts[0]);
         ctl_puts(" dtr1="); ctl_putu(c.dtr_rts[1]);
         ctl_puts(" h2g="); ctl_putu(c.h2g_rx_bytes);
@@ -874,6 +889,7 @@ static void config_data_eps(void)
         c.tx_slot[i] = 0U;
         c.tx_busy[i] = 0U;
         mwr(USB_QMU_TQSAR(ep), (uint32_t)(uintptr_t)&tx_gpd[i][0].g);
+        mwr(USB_QMU_TQHIAR(ep), 0U);
         mset(U3D_QCR1, QMU_TX_ZLP(ep));
         mwr(U3D_TQERRIESR0, QMU_TX_ERR(ep));
         if (!(mrd(USB_QMU_TQCSR(ep)) & QMU_Q_ACTIVE)) {
@@ -890,6 +906,7 @@ static void config_data_eps(void)
         }
         c.rx_deq[i] = 0U;
         mwr(USB_QMU_RQSAR(ep), (uint32_t)(uintptr_t)&rx_gpd[i][0].g);
+        mwr(USB_QMU_RQHIAR(ep), 0U);
         mclr(U3D_QCR3, QMU_RX_ZLP(ep));
         mset(U3D_QCR3, QMU_RX_COZ(ep));
         mwr(U3D_RQERRIESR0, QMU_RX_ERR(ep));
@@ -956,6 +973,7 @@ static void ep0_send_chunk(void)
 static void ep0_handle_setup(void)
 {
     uint8_t q[8];
+    c.ep0_setup_cnt++;
     ep0_read_fifo(q, 8U);
 
     uint32_t rt  = q[0];
@@ -1109,68 +1127,71 @@ static void ep0_handle_setup(void)
     c.ep0_state = EP0_SETUP;
 }
 
-static void ep0_service(void)
+static int ep0_service(void)
 {
     uint32_t st = mrd(U3D_EPISR) & mrd(U3D_EPIER);
     if (st) mwr(U3D_EPISR, st);
-    if (st & SETUPEND_ISR) c.ep0_state = EP0_SETUP;
+    if (!(st & (EP0_ISR | SETUPEND_ISR)))
+        return 0;
 
-    for (uint32_t iter = 0; iter < 8U; ++iter) {
-        uint32_t csr = mrd(U3D_EP0CSR);
-        if (csr & EP0_SENTSTALL) {
-            mwr(U3D_EP0CSR, ((csr & EP0_W1C_BITS) & ~EP0_SENDSTALL) | EP0_SENTSTALL);
-            c.ep0_state = EP0_SETUP;
-            continue;
+    if (st & SETUPEND_ISR)
+        c.ep0_state = EP0_SETUP;
+
+    uint32_t csr = mrd(U3D_EP0CSR);
+    if (csr & EP0_SENTSTALL) {
+        mwr(U3D_EP0CSR, ((csr & EP0_W1C_BITS) & ~EP0_SENDSTALL) | EP0_SENTSTALL);
+        c.ep0_state = EP0_SETUP;
+        csr = mrd(U3D_EP0CSR);
+    }
+
+    switch (c.ep0_state) {
+    case EP0_TX:
+        /* IRQ on TXPKTRDY cleared -> push next chunk */
+        if ((csr & EP0_FIFOFULL) == 0U) {
+            ep0_send_chunk();
         }
-        if (c.ep0_state == EP0_TX) {
-            if ((csr & EP0_FIFOFULL) == 0U && (csr & EP0_TXPKTRDY) == 0U) {
-                ep0_send_chunk();
-                continue;
-            }
-            break;
-        }
-        if (c.ep0_state == EP0_TX_END) {
-            if ((csr & EP0_TXPKTRDY) == 0U) {
-                mwr(U3D_EP0CSR, (csr & EP0_W1C_BITS) | EP0_DATAEND);
-                c.ep0_state = EP0_SETUP;
-                continue;
-            }
-            break;
-        }
-        if (c.ep0_state == EP0_RX) {
-            if (csr & EP0_RXPKTRDY) {
-                uint32_t cnt = mrd(U3D_RXCOUNT0);
-                uint32_t rem = c.ep0_rx_expect - c.ep0_rx_got;
-                uint32_t rd_n = (cnt < rem) ? cnt : rem;
-                if (rd_n) ep0_read_fifo(&c.ep0_rx_buf[c.ep0_rx_got], rd_n);
-                /* Drain any excess bytes safely */
-                for (uint32_t k = rd_n; k < cnt; ++k) (void)*(volatile uint8_t *)(MTU3_MAC + U3D_FIFO0);
-                c.ep0_rx_got += rd_n;
-                uint32_t wr_csr = (csr & EP0_W1C_BITS) | EP0_RXPKTRDY;
-                if (cnt < 64U || c.ep0_rx_got >= c.ep0_rx_expect) {
-                    if ((c.ep0_rx_op == 1U || c.ep0_rx_op == 2U) && c.ep0_rx_got >= 7U) {
-                        copy_bytes(c.line_coding[c.ep0_rx_op - 1U], c.ep0_rx_buf, 7U);
-                    }
-                    c.ep0_rx_op = 0U;
-                    c.ep0_state = EP0_SETUP;
-                    wr_csr |= EP0_DATAEND;
+        break;
+    case EP0_RX:
+        if (csr & EP0_RXPKTRDY) {
+            uint32_t cnt = mrd(U3D_RXCOUNT0);
+            uint32_t rem = c.ep0_rx_expect - c.ep0_rx_got;
+            uint32_t rd_n = (cnt < rem) ? cnt : rem;
+            if (rd_n) ep0_read_fifo(&c.ep0_rx_buf[c.ep0_rx_got], rd_n);
+            /* Drain any excess bytes safely */
+            for (uint32_t k = rd_n; k < cnt; ++k) (void)*(volatile uint8_t *)(MTU3_MAC + U3D_FIFO0);
+            c.ep0_rx_got += rd_n;
+            uint32_t wr_csr = (csr & EP0_W1C_BITS) | EP0_RXPKTRDY;
+            if (cnt < 64U || c.ep0_rx_got >= c.ep0_rx_expect) {
+                if ((c.ep0_rx_op == 1U || c.ep0_rx_op == 2U) && c.ep0_rx_got >= 7U) {
+                    copy_bytes(c.line_coding[c.ep0_rx_op - 1U], c.ep0_rx_buf, 7U);
                 }
-                mwr(U3D_EP0CSR, wr_csr);
-                continue;
+                c.ep0_rx_op = 0U;
+                c.ep0_state = EP0_SETUP;
+                wr_csr |= EP0_DATAEND;
             }
-            break;
+            mwr(U3D_EP0CSR, wr_csr);
         }
+        break;
+    case EP0_TX_END:
+        /* IRQ on final IN packet ACKed -> complete status stage with DATAEND */
+        mwr(U3D_EP0CSR, (csr & EP0_W1C_BITS) | EP0_DATAEND);
+        c.ep0_state = EP0_SETUP;
+        break;
+    case EP0_SETUP:
         if (csr & EP0_SETUPPKTRDY) {
             uint32_t cnt = mrd(U3D_RXCOUNT0);
             if (cnt == 8U) {
                 ep0_handle_setup();
-                continue;
+            } else {
+                ep0_stall(EP0_SETUPPKTRDY);
             }
-            ep0_stall(EP0_SETUPPKTRDY);
-            break;
         }
         break;
+    default:
+        ep0_stall(0U);
+        break;
     }
+    return 1;
 }
 
 static uint32_t h2g_space(void)
@@ -1315,16 +1336,29 @@ static int qmu_pump_tx(uint32_t idx)
 }
 
 /* ------------------------------------------------------------------ device enable / disable */
+static void mtu3_ep0_setup(void)
+{
+    uint32_t csr = mrd(U3D_EP0CSR) & EP0_W1C_BITS;
+    csr = (csr & ~0x3FFU) | 64U;
+    mwr(U3D_EP0CSR, csr);
+    mwr(U3D_EPIESR, EP0_ISR | SETUPEND_ISR);
+}
+
 static void mtu3_hw_regs_init(void)
 {
-    /* Disable & clear all interrupts (we poll via HV_TMR_USB; bits still latch in *ISR) */
+    /* Disable & clear all interrupts before enabling LV1IESR + GIC SPI 16 */
     mwr(U3D_LV1IECR, ~0U);
     mwr(U3D_EPIECR, ~0U);
+    mwr(U3D_QIECR0, ~0U);
+    mwr(U3D_QIECR1, ~0U);
     mwr(U3D_EPISR, ~0U);
     mwr(U3D_COMMON_USB_INTR, ~0U);
     mwr(U3D_LTSSM_INTR, ~0U);
     mwr(U3D_DEV_LINK_INTR, ~0U);
     mwr(U3D_QISAR0, ~0U);
+    mwr(U3D_TQERRIR0, ~0U);
+    mwr(U3D_RQERRIR0, ~0U);
+    mwr(U3D_RQERRIR1, ~0U);
 
     if (c.is_u3_ip) {
         mclr(U3D_LINK_POWER_CTRL, 3U);
@@ -1338,22 +1372,21 @@ static void mtu3_hw_regs_init(void)
     mclr(U3D_LINK_RESET_INFO, 0xFU << 16);
     mwr(U3D_DEVICE_CONF, 0U);
     mset(U3D_POWER_MGMT, LPM_HRWE | HS_ENABLE);
-    mclr(U3D_MISC_CTRL, 3U);    /* HW VBUS detect (matches U-Boot onyx DTS) */
+    mclr(U3D_MISC_CTRL, 3U);    /* HW VBUS detect (matches Linux onyx DTS) */
+    mwr(U3D_QCR0, 0U);          /* Disable QMU checksum verification */
+    mwr(U3D_QFCR, 0U);          /* Keep legacy 16-bit GPD layout matching struct mtu3_gpd */
 
     /* Force IDDIG = B-device */
     iset(IP_U2_CTRL(0), U2_PORT_FORCE_IDDIG | U2_PORT_RG_IDDIG);
 
-    /* Configure EP0 max packet = 64 */
-    uint32_t csr = mrd(U3D_EP0CSR) & EP0_W1C_BITS;
-    csr = (csr & ~0x3FFU) | 64U;
-    mwr(U3D_EP0CSR, csr);
-    mwr(U3D_EPIESR, EP0_ISR | SETUPEND_ISR);
+    /* Configure EP0 max packet = 64 and enable EP0 / SETUPEND interrupts */
+    mtu3_ep0_setup();
 
-    /* Enable status latching in LV1ISR */
-    mwr(U3D_LV1IESR, LV1_BMU | LV1_QMU | LV1_MAC2 | LV1_EP_CTRL);
+    /* Enable interrupts (exact Linux mtu3_intr_enable bits; NEVER enable EMPTY_INT!) */
     mwr(U3D_COMMON_USB_INTR_EN, U2_SUSPEND_INTR | U2_RESUME_INTR | U2_RESET_INTR);
     mwr(U3D_DEV_LINK_INTR_EN, 1U);
-    mwr(U3D_QIESR1, 0x00170007U);
+    mwr(U3D_QIESR1, 0x00160006U); /* TXQ_CSERR|TXQ_LENERR|RXQ_CSERR|RXQ_LENERR|RXQ_ZLPERR */
+    mwr(U3D_LV1IESR, LV1_BMU | LV1_QMU | LV1_MAC2 | LV1_EP_CTRL);
 
     /* Pull up D+ */
     mset(U3D_POWER_MGMT, SOFT_CONN | SUSPENDM_ENABLE);
@@ -1365,11 +1398,11 @@ static void mtu3_enter_device_locked(int full_reset)
         iset(IP_PW_CTRL0, 1U);
         udelay(1U);
         iclr(IP_PW_CTRL0, 1U);
-    } else {
-        iset(IP_DEV_RST_CTRL, 1U);
-        udelay(1U);
-        iclr(IP_DEV_RST_CTRL, 1U);
     }
+    /* Always pulse device SW reset (matches Linux mtu3_hw_init) */
+    iset(IP_DEV_RST_CTRL, 1U);
+    udelay(1U);
+    iclr(IP_DEV_RST_CTRL, 1U);
 
     uint32_t xcap = ird(IP_XHCI_CAP);
     uint32_t num_u2 = (xcap >> 8) & 0xFFU;
@@ -1392,7 +1425,7 @@ static void mtu3_enter_device_locked(int full_reset)
     iset(IP_U2_CTRL(0), U2_PORT_PDN | U2_PORT_DIS);
     uint32_t u2 = ird(IP_U2_CTRL(0));
     u2 &= ~(U2_PORT_PDN | U2_PORT_DIS | U2_PORT_HOST_SEL);
-    u2 |= U2_PORT_FORCE_IDDIG | U2_PORT_RG_IDDIG;
+    u2 |= U2_PORT_OTG_SEL | U2_PORT_FORCE_IDDIG | U2_PORT_RG_IDDIG;
     iwr(IP_U2_CTRL(0), u2);
 
     ssusb_wait_clocks(1);
@@ -1443,13 +1476,14 @@ static void mtu3_enter_host_locked(void)
 static int mtu3_poll_locked(void)
 {
     int moved = 0;
-    uint32_t lv1 = mrd(U3D_LV1ISR);
+    uint32_t lv1 = mrd(U3D_LV1ISR) & mrd(U3D_LV1IER);
 
     /* Link speed change */
     if (lv1 & LV1_EP_CTRL) {
         uint32_t lk = mrd(U3D_DEV_LINK_INTR) & mrd(U3D_DEV_LINK_INTR_EN);
         if (lk) mwr(U3D_DEV_LINK_INTR, lk);
         if (lk & 1U) {
+            c.speed_cnt++;
             uint32_t spd = mrd(U3D_DEVICE_CONF) & 7U;
             if (spd == DEV_SPEED_FS) {
                 c.speed = DEV_SPEED_FS;
@@ -1461,9 +1495,8 @@ static int mtu3_poll_locked(void)
             if (spd == DEV_SPEED_FS || spd == DEV_SPEED_HS) {
                 mwr(U3D_USB20_LPM_PARAM, (0xFU << 4) | (4U << 8) | (0xAU << 12));
                 mset(U3D_POWER_MGMT, LPM_BESL_STALL | LPM_BESLD_STALL);
-                uint32_t csr = mrd(U3D_EP0CSR) & EP0_W1C_BITS;
-                mwr(U3D_EP0CSR, (csr & ~0x3FFU) | 64U);
                 c.ep0_state = EP0_SETUP;
+                mtu3_ep0_setup();
             } else {
                 deconfig_data_eps();
                 c.dtr_rts[0] = c.dtr_rts[1] = 0U;
@@ -1477,28 +1510,29 @@ static int mtu3_poll_locked(void)
         uint32_t u2 = mrd(U3D_COMMON_USB_INTR) & mrd(U3D_COMMON_USB_INTR_EN);
         if (u2) mwr(U3D_COMMON_USB_INTR, u2);
         if (u2 & U2_RESET_INTR) {
+            c.reset_cnt++;
             deconfig_data_eps();
             mwr(U3D_DEVICE_CONF, mrd(U3D_DEVICE_CONF) & ~DEV_ADDR_MSK);
             c.ep0_state = EP0_SETUP;
             c.dtr_rts[0] = c.dtr_rts[1] = 0U;
+            mtu3_ep0_setup();
             moved = 1;
         }
     }
 
-    /* EP0 control transfers */
-    if ((lv1 & LV1_BMU) || c.ep0_state != EP0_SETUP || (mrd(U3D_EP0CSR) & EP0_SETUPPKTRDY)) {
-        ep0_service();
-        moved = 1;
+    /* EP0 control transfers (strictly driven by EP0_ISR / SETUPEND_ISR) */
+    if (lv1 & LV1_BMU) {
+        if (ep0_service()) moved = 1;
     }
 
     /* Clear QMU error/done latched flags */
     if (lv1 & LV1_QMU) {
         uint32_t q1 = mrd(U3D_QISAR1) & mrd(U3D_QIER1);
-        if (q1 & 0x00070000U) {
+        if (q1 & 0x00160000U) {
             mwr(U3D_RQERRIR0, mrd(U3D_RQERRIR0));
             mwr(U3D_RQERRIR1, mrd(U3D_RQERRIR1));
         }
-        if (q1 & 0x00000007U) {
+        if (q1 & 0x00000006U) {
             mwr(U3D_TQERRIR0, mrd(U3D_TQERRIR0));
         }
         uint32_t q0 = mrd(U3D_QISAR0) & mrd(U3D_QIER0);
@@ -1549,10 +1583,41 @@ void hv_usb_cdc_init(void)
     hv_s2_unmap_page(0x11203000ULL);
     hv_s2_unmap_page(0x11CC0000ULL);
 
+    /* Own physical MTU3 GIC SPI 16 (INTID 48) for low-latency (<5us) EP0/QMU handling */
+    hv_vgic_own_phys(MTU3_INTID);
+
     hv_timer_arm(HV_TMR_USB, USB_POLL_IDLE_US);
     hv_puts(COL_GREEN, dual
-        ? "  [EL2] USB-C MTU3 HS Dual CDC-ACM ready (ACM0=Win, ACM1=EL2)\n"
-        : "  [EL2] USB-C MTU3 HS CDC-ACM ready (ACM0=Win)\n");
+        ? "  [EL2] USB-C MTU3 HS Dual CDC-ACM ready (IRQ48, ACM0=Win, ACM1=EL2)\n"
+        : "  [EL2] USB-C MTU3 HS CDC-ACM ready (IRQ48, ACM0=Win)\n");
+}
+
+void hv_usb_cdc_phys_irq(void)
+{
+    int moved = 0;
+    uint32_t cfg = 0U;
+
+    hv_lock(&c.lock);
+    c.irq_cnt++;
+    if (c.inited && !c.host_mode) {
+        moved = mtu3_poll_locked();
+        cfg = c.configured;
+    } else if (c.inited) {
+        /* Host mode: ensure device IRQs stay masked so level line never storms */
+        mwr(U3D_LV1IECR, ~0U);
+    }
+    hv_unlock(&c.lock);
+
+    if (moved && cfg) {
+        if (hv_vtouch_cdc_kick()) {
+            hv_lock(&c.lock);
+            if (c.inited && !c.host_mode && c.configured) {
+                qmu_pump_tx(0);
+                qmu_rearm_rx_if_space();
+            }
+            hv_unlock(&c.lock);
+        }
+    }
 }
 
 void hv_usb_cdc_set_host_mode(int host)
@@ -1637,6 +1702,7 @@ int hv_usb_cdc_mmio(struct hv_regs *regs, uint64_t ipa, uint32_t esr)
 void hv_usb_cdc_init(void) { }
 void hv_usb_cdc_set_host_mode(int host) { (void)host; }
 void hv_usb_cdc_stop(void) { }
+void hv_usb_cdc_phys_irq(void) { }
 void hv_usb_cdc_timer(void) { }
 int  hv_usb_cdc_mmio(struct hv_regs *regs, uint64_t ipa, uint32_t esr) { (void)regs; (void)ipa; (void)esr; return 0; }
 #endif
