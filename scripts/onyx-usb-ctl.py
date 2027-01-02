@@ -218,7 +218,7 @@ def cmd_push(cli, args):
     if mtype != MSG_ACK:
         print(f"PUSH_BEGIN failed: {data.decode('utf-8', errors='replace')}", file=sys.stderr)
         return 1
-    chunk_sz = 16384
+    chunk_sz = 3584
     off = 0
     while off < total:
         chunk = blob[off : off + chunk_sz]

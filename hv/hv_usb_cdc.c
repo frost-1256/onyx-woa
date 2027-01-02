@@ -292,6 +292,7 @@ uint32_t hv_usb_cdc_g2h_write(const uint8_t *src, uint32_t len)
 #define MTU3_INTID              48U     /* GIC SPI 16 (32 + 16), active-low via MT_SYSIRQ */
 
 #define GPD_HWO                 (1U << 0)
+#define GPD_BPS                 (1U << 2)
 #define GPD_IOC                 (1U << 7)
 #define GPD_EXT_ZLP             (1U << 5)
 
@@ -344,8 +345,8 @@ struct mtu3_gpd_slot {
     uint8_t pad[48];
 } __attribute__((aligned(64)));
 
-#define RX_SLOTS  4U
-#define RX_BUFSZ  512U
+#define RX_SLOTS  8U
+#define RX_BUFSZ  4096U
 #define TX_BUFSZ  4096U
 
 static struct mtu3_gpd_slot rx_gpd[2][RX_SLOTS] __attribute__((aligned(64))); /* [0]=EP1, [1]=EP2 */
@@ -443,7 +444,7 @@ _Static_assert(sizeof str1 == 10U && sizeof str2 == 40U && sizeof str3 == 18U &&
 /* ------------------------------------------------------------------ state */
 enum { EP0_SETUP = 0, EP0_TX, EP0_TX_END, EP0_RX };
 
-#define CTL_TX_SZ  512U
+#define CTL_TX_SZ  8192U
 #define CTL_CMD_SZ 128U
 
 static struct {
@@ -470,6 +471,7 @@ static struct {
     uint8_t   dtr_rts[2];
     /* Bulk endpoint QMU state ([0]=EP1/ACM0, [1]=EP2/ACM1) */
     uint32_t  rx_deq[2];
+    uint32_t  rx_enq[2];
     uint32_t  tx_busy[2];
     uint32_t  tx_len[2];
     uint32_t  tx_slot[2];
@@ -556,7 +558,36 @@ static void ctl_exec_cmd(void)
     if (str_eq(cmd, "ping")) {
         ctl_puts("pong\r\n");
     } else if (str_eq(cmd, "help")) {
-        ctl_puts("cmds: ping status vbus \"vbus off\" reboot poweroff help\r\n");
+        ctl_puts("cmds: ping status wifilog vbus \"vbus off\" reboot poweroff help\r\n");
+    } else if (str_eq(cmd, "wifilog")) {
+        /* Read persistent mtk6631w.sys kernel log from EMI DRAM (0xB33FC000) */
+        const volatile uint32_t *hdr = (const volatile uint32_t *)0xB33FC000ULL;
+        const volatile char *data = (const volatile char *)(0xB33FC000ULL + 24ULL);
+        hv_clean_inv(0xB33FC000ULL, 16384U);
+        uint32_t magic = hdr[0];
+        uint32_t head = hdr[1];
+        uint32_t len = hdr[2];
+        uint32_t seq = hdr[3];
+        uint32_t inprog = hdr[4];
+        uint32_t crashes = hdr[5];
+        ctl_puts("magic="); ctl_puthex(magic);
+        ctl_puts(" seq="); ctl_putu(seq);
+        ctl_puts(" inprog="); ctl_putu(inprog);
+        ctl_puts(" crashes="); ctl_putu(crashes);
+        ctl_puts(" len="); ctl_putu(len);
+        ctl_puts("\r\n");
+        if (magic == 0x4F4E5959U && len > 0U && len <= (16384U - 24U)) {
+            uint32_t cap = 16384U - 24U;
+            uint32_t show = (len > 6144U) ? 6144U : len;
+            uint32_t start = ((head % cap) + cap - show) % cap;
+            for (uint32_t i = 0; i < show; ++i) {
+                char ch = data[(start + i) % cap];
+                if (ch == '\n') ctl_putc('\r');
+                if ((uint8_t)ch >= 0x20U || ch == '\n' || ch == '\r' || ch == '\t')
+                    ctl_putc(ch);
+            }
+            ctl_puts("\r\n");
+        }
     } else if (str_eq(cmd, "status")) {
         uint32_t up = (uint32_t)((hv_cntpct() - c.boot_cntpct) / 13000000ULL);
         uint32_t vcfg = 0, vdtr = 0, vrx = 0, vtx = 0;
@@ -748,7 +779,7 @@ static void rx_arm_slot(uint32_t idx, uint32_t slot)
     uint32_t next = (slot + 1U) % RX_SLOTS;
     g->flag = 0U;
     g->chksum = 0U;
-    g->data_buf_len = (uint16_t)c.maxp;
+    g->data_buf_len = (uint16_t)((c.maxp >= 512U) ? RX_BUFSZ : 512U);
     g->next_gpd = (uint32_t)(uintptr_t)&rx_gpd[idx][next].g;
     g->buffer = (uint32_t)(uintptr_t)rx_buf[idx][slot];
     g->buf_len = 0U;
@@ -833,6 +864,7 @@ static void deconfig_data_eps(void)
         c.tx_len[ep - 1U] = 0U;
         c.tx_slot[ep - 1U] = 0U;
         c.rx_deq[ep - 1U] = 0U;
+        c.rx_enq[ep - 1U] = 0U;
     }
     uint32_t max_int = c.dual_acm ? 4U : 3U;
     for (uint32_t ep = 3U; ep <= max_int; ++ep) {
@@ -905,6 +937,7 @@ static void config_data_eps(void)
             rx_arm_slot(i, s);
         }
         c.rx_deq[i] = 0U;
+        c.rx_enq[i] = RX_SLOTS - 1U;
         mwr(USB_QMU_RQSAR(ep), (uint32_t)(uintptr_t)&rx_gpd[i][0].g);
         mwr(USB_QMU_RQHIAR(ep), 0U);
         mclr(U3D_QCR3, QMU_RX_ZLP(ep));
@@ -1202,25 +1235,51 @@ static uint32_t h2g_space(void)
     return v;
 }
 
+static void rx_refill_locked(uint32_t idx)
+{
+    uint32_t ep = idx + 1U;
+    int armed_any = 0;
+
+    for (;;) {
+        uint32_t next_enq = (c.rx_enq[idx] + 1U) % RX_SLOTS;
+        if (next_enq == c.rx_deq[idx]) break; /* ring full (keep 1 sentinel slot) */
+        if (idx == 0U && h2g_space() < RX_BUFSZ) break;
+
+        /* Ensure next_enq is a clean HWO=0 sentinel before arming current rx_enq */
+        struct mtu3_gpd *sn = &rx_gpd[idx][next_enq].g;
+        sn->flag = 0U;
+        sn->next_gpd = 0U;
+        hv_clean_inv((uint64_t)(uintptr_t)sn, sizeof *sn);
+
+        rx_arm_slot(idx, c.rx_enq[idx]);
+        c.rx_enq[idx] = next_enq;
+        armed_any = 1;
+    }
+    if (armed_any) {
+        qmu_resume_ep(0, ep);
+    }
+}
+
 /* ------------------------------------------------------------------ QMU data pump */
 static int qmu_pump_rx(uint32_t idx)
 {
     int moved = 0;
     uint32_t ep = idx + 1U;
-    uint32_t cpr = mrd(USB_QMU_RQCPR(ep));
 
     for (uint32_t n = 0; n < RX_SLOTS; ++n) {
         uint32_t slot = c.rx_deq[idx];
+        if (slot == c.rx_enq[idx]) break; /* nothing armed */
+        uint32_t cpr = mrd(USB_QMU_RQCPR(ep));
         struct mtu3_gpd *g = &rx_gpd[idx][slot].g;
         if ((uint32_t)(uintptr_t)g == cpr) break;
         hv_clean_inv((uint64_t)(uintptr_t)g, sizeof *g);
         if (g->flag & GPD_HWO) break;
 
-        uint32_t len = g->buf_len;
+        uint32_t len = (g->flag & GPD_BPS) ? 0U : (uint32_t)g->buf_len;
         if (len > RX_BUFSZ) len = RX_BUFSZ;
 
-        if (idx == 0U) {
-            /* Hardware backpressure: leave GPD un-re-armed if h2g ring has insufficient room. */
+        if (idx == 0U && len > 0U) {
+            /* Hardware backpressure: leave slot queued if h2g ring has insufficient room. */
             if (h2g_space() < len) break;
             hv_clean_inv((uint64_t)(uintptr_t)rx_buf[0][slot], len);
             hv_lock(&ring_lock);
@@ -1229,7 +1288,7 @@ static int qmu_pump_rx(uint32_t idx)
             c.h2g_rx_bytes += w;
             if (w < len) c.h2g_drop_bytes += (len - w);
             if (w) moved = 1;
-        } else {
+        } else if (idx == 1U && len > 0U) {
             /* ACM1 EL2 control console */
             hv_clean_inv((uint64_t)(uintptr_t)rx_buf[1][slot], len);
             for (uint32_t i = 0; i < len; ++i) {
@@ -1248,50 +1307,17 @@ static int qmu_pump_rx(uint32_t idx)
             if (len) moved = 1;
         }
 
-        /* Re-arm the previous sentinel slot and advance dequeue */
-        uint32_t arm = (slot + RX_SLOTS - 1U) % RX_SLOTS;
-        /* Only re-arm if ACM0 has room for a full packet, or always for ACM1 */
-        if (idx == 0U) {
-            hv_lock(&ring_lock);
-            uint32_t sp = ring_space_l(&h2g_ring);
-            hv_unlock(&ring_lock);
-            if (sp < c.maxp) {
-                /* Keep HW halted cleanly on sentinel until guest drains h2g_ring */
-                c.rx_deq[idx] = (slot + 1U) % RX_SLOTS;
-                break;
-            }
-        }
-        rx_arm_slot(idx, arm);
         c.rx_deq[idx] = (slot + 1U) % RX_SLOTS;
-        qmu_resume_ep(0, ep);
     }
+
+    rx_refill_locked(idx);
     return moved;
 }
 
 static void qmu_rearm_rx_if_space(void)
 {
     if (!c.configured || c.host_mode) return;
-    hv_lock(&ring_lock);
-    uint32_t sp = ring_space_l(&h2g_ring);
-    hv_unlock(&ring_lock);
-    if (sp < c.maxp) return;
-
-    /* Count contiguous HWO=1 slots from rx_deq[0] forward; re-arm up to RX_SLOTS-1. */
-    uint32_t armed = 0U;
-    for (; armed < RX_SLOTS - 1U; ++armed) {
-        uint32_t s = (c.rx_deq[0] + armed) % RX_SLOTS;
-        hv_clean_inv((uint64_t)(uintptr_t)&rx_gpd[0][s].g, sizeof(struct mtu3_gpd));
-        if (!(rx_gpd[0][s].g.flag & GPD_HWO)) break;
-    }
-    if (armed < RX_SLOTS - 1U) {
-        uint32_t s = (c.rx_deq[0] + armed) % RX_SLOTS;
-        while (armed < RX_SLOTS - 1U) {
-            rx_arm_slot(0, s);
-            s = (s + 1U) % RX_SLOTS;
-            ++armed;
-        }
-        qmu_resume_ep(0, 1U);
-    }
+    rx_refill_locked(0U);
 }
 
 static int qmu_pump_tx(uint32_t idx)
@@ -1525,12 +1551,30 @@ static int mtu3_poll_locked(void)
         if (ep0_service()) moved = 1;
     }
 
-    /* Clear QMU error/done latched flags */
+    /* Clear QMU error/done latched flags & recover RX QMU on length/checksum errors */
     if (lv1 & LV1_QMU) {
         uint32_t q1 = mrd(U3D_QISAR1) & mrd(U3D_QIER1);
         if (q1 & 0x00160000U) {
-            mwr(U3D_RQERRIR0, mrd(U3D_RQERRIR0));
+            uint32_t rerr = mrd(U3D_RQERRIR0);
+            mwr(U3D_RQERRIR0, rerr);
             mwr(U3D_RQERRIR1, mrd(U3D_RQERRIR1));
+            uint32_t n_bulk = c.dual_acm ? 2U : 1U;
+            for (uint32_t i = 0; i < n_bulk; ++i) {
+                uint32_t ep = i + 1U;
+                if (rerr & QMU_RX_ERR(ep)) {
+                    uint32_t cpr = mrd(USB_QMU_RQCPR(ep));
+                    for (uint32_t s = 0; s < RX_SLOTS; ++s) {
+                        struct mtu3_gpd *g = &rx_gpd[i][s].g;
+                        if ((uint32_t)(uintptr_t)g == cpr) {
+                            hv_clean_inv((uint64_t)(uintptr_t)g, sizeof *g);
+                            g->flag |= GPD_BPS | GPD_HWO;
+                            hv_clean_inv((uint64_t)(uintptr_t)g, sizeof *g);
+                            qmu_resume_ep(0, ep);
+                            break;
+                        }
+                    }
+                }
+            }
         }
         if (q1 & 0x00000006U) {
             mwr(U3D_TQERRIR0, mrd(U3D_TQERRIR0));

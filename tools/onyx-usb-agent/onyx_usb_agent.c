@@ -644,20 +644,18 @@ static void serve_session(HANDLE hCom)
     shell_stop(&sh, hCom, 0);
 }
 
-int wmain(int argc, wchar_t **argv)
+static volatile LONG g_svc_stop = 0;
+static SERVICE_STATUS_HANDLE g_svc_handle = NULL;
+static const wchar_t *g_forced_port = NULL;
+
+static void agent_run_loop(void)
 {
-    const wchar_t *forced_port = NULL;
-    for (int i = 1; i < argc; ++i) {
-        if (wcscmp(argv[i], L"--port") == 0 && i + 1 < argc) {
-            forced_port = argv[++i];
-        }
-    }
     crc32_init();
 
-    for (;;) {
+    while (!InterlockedCompareExchange(&g_svc_stop, 0, 0)) {
         wchar_t port[64] = { 0 };
-        if (forced_port) {
-            wcsncpy_s(port, 64, forced_port, _TRUNCATE);
+        if (g_forced_port) {
+            wcsncpy_s(port, 64, g_forced_port, _TRUNCATE);
         } else if (!find_onyx_com_port(port, 64)) {
             Sleep(1000);
             continue;
@@ -673,5 +671,59 @@ int wmain(int argc, wchar_t **argv)
         fwprintf(stderr, L"[onyx-usb-agent] disconnected, retrying...\n");
         Sleep(500);
     }
+}
+
+static void WINAPI svc_ctrl_handler(DWORD ctrl)
+{
+    if (ctrl == SERVICE_CONTROL_STOP || ctrl == SERVICE_CONTROL_SHUTDOWN) {
+        InterlockedExchange(&g_svc_stop, 1);
+        if (g_svc_handle) {
+            SERVICE_STATUS ss = { 0 };
+            ss.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+            ss.dwCurrentState = SERVICE_STOP_PENDING;
+            SetServiceStatus(g_svc_handle, &ss);
+        }
+    }
+}
+
+static void WINAPI svc_main(DWORD argc, LPWSTR *argv)
+{
+    (void)argc; (void)argv;
+    g_svc_handle = RegisterServiceCtrlHandlerW(L"OnyxUsbAgent", svc_ctrl_handler);
+    if (!g_svc_handle) return;
+
+    SERVICE_STATUS ss = { 0 };
+    ss.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+    ss.dwControlsAccepted = SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN;
+    ss.dwCurrentState = SERVICE_RUNNING;
+    SetServiceStatus(g_svc_handle, &ss);
+
+    agent_run_loop();
+
+    ss.dwControlsAccepted = 0;
+    ss.dwCurrentState = SERVICE_STOPPED;
+    SetServiceStatus(g_svc_handle, &ss);
+}
+
+int wmain(int argc, wchar_t **argv)
+{
+    int as_service = 0;
+    for (int i = 1; i < argc; ++i) {
+        if (wcscmp(argv[i], L"--port") == 0 && i + 1 < argc) {
+            g_forced_port = argv[++i];
+        } else if (wcscmp(argv[i], L"--service") == 0) {
+            as_service = 1;
+        }
+    }
+    if (as_service) {
+        SERVICE_TABLE_ENTRYW tbl[] = {
+            { L"OnyxUsbAgent", svc_main },
+            { NULL, NULL }
+        };
+        if (StartServiceCtrlDispatcherW(tbl)) {
+            return 0;
+        }
+    }
+    agent_run_loop();
     return 0;
 }

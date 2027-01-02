@@ -1549,27 +1549,32 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
         return status;
     }
 
-    /* Register diagnostic control device \\.\OnyxWifi */
-    RtlZeroMemory(dispatchTable, sizeof(dispatchTable));
-    dispatchTable[IRP_MJ_CREATE]         = OnyxDeviceCreateClose;
-    dispatchTable[IRP_MJ_CLOSE]          = OnyxDeviceCreateClose;
-    dispatchTable[IRP_MJ_DEVICE_CONTROL] = OnyxDeviceIoControl;
+    /* Register diagnostic control device \\.\OnyxWifi (accessible to admin & authenticated users) */
+    {
+        UNICODE_STRING sddl;
+        RtlZeroMemory(dispatchTable, sizeof(dispatchTable));
+        dispatchTable[IRP_MJ_CREATE]         = OnyxDeviceCreateClose;
+        dispatchTable[IRP_MJ_CLOSE]          = OnyxDeviceCreateClose;
+        dispatchTable[IRP_MJ_DEVICE_CONTROL] = OnyxDeviceIoControl;
 
-    RtlInitUnicodeString(&devName, ONYX_WIFI_NT_NAME);
-    RtlInitUnicodeString(&symName, ONYX_WIFI_DOS_NAME);
+        RtlInitUnicodeString(&devName, ONYX_WIFI_NT_NAME);
+        RtlInitUnicodeString(&symName, ONYX_WIFI_DOS_NAME);
+        RtlInitUnicodeString(&sddl, L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;AU)");
 
-    RtlZeroMemory(&devAttr, sizeof(devAttr));
-    devAttr.Header.Type     = NDIS_OBJECT_TYPE_DEVICE_OBJECT_ATTRIBUTES;
-    devAttr.Header.Revision = NDIS_DEVICE_OBJECT_ATTRIBUTES_REVISION_1;
-    devAttr.Header.Size     = NDIS_SIZEOF_DEVICE_OBJECT_ATTRIBUTES_REVISION_1;
-    devAttr.DeviceName      = &devName;
-    devAttr.SymbolicName    = &symName;
-    devAttr.MajorFunctions  = dispatchTable;
+        RtlZeroMemory(&devAttr, sizeof(devAttr));
+        devAttr.Header.Type       = NDIS_OBJECT_TYPE_DEVICE_OBJECT_ATTRIBUTES;
+        devAttr.Header.Revision   = NDIS_DEVICE_OBJECT_ATTRIBUTES_REVISION_1;
+        devAttr.Header.Size       = NDIS_SIZEOF_DEVICE_OBJECT_ATTRIBUTES_REVISION_1;
+        devAttr.DeviceName        = &devName;
+        devAttr.SymbolicName      = &symName;
+        devAttr.MajorFunctions    = dispatchTable;
+        devAttr.DefaultSDDLString = &sddl;
 
-    status = NdisRegisterDeviceEx(g_WdiDriverHandle, &devAttr,
-                                  &g_ControlDeviceObject, &g_ControlDeviceHandle);
-    if (status != NDIS_STATUS_SUCCESS) {
-        onyx_log_printf("WARN: NdisRegisterDeviceEx failed 0x%x\n", status);
+        status = NdisRegisterDeviceEx(g_WdiDriverHandle, &devAttr,
+                                      &g_ControlDeviceObject, &g_ControlDeviceHandle);
+        if (status != NDIS_STATUS_SUCCESS) {
+            onyx_log_printf("WARN: NdisRegisterDeviceEx failed 0x%x\n", status);
+        }
     }
 
     return NDIS_STATUS_SUCCESS;
