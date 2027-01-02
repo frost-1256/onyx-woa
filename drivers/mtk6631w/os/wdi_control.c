@@ -222,6 +222,13 @@ void onyx_wdi_on_bss_beacon(struct ONYX_ADAPTER *pAd,
                                     (uint64_t)sysTime.QuadPart,
                                     &buf, &len);
     if (tlvSt == NDIS_STATUS_SUCCESS && buf) {
+        static volatile LONG s_bcnLogCnt = 0;
+        LONG n = InterlockedIncrement(&s_bcnLogCnt);
+        if (n <= 10 || (n % 25) == 0) {
+            onyx_log_printf("WDI: INDICATE BSS #%ld %02x:%02x:%02x:%02x:%02x:%02x ch=%u rssi=%d len=%u\n",
+                            n, bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5],
+                            (unsigned)channel, (int)rssiDbm, (unsigned)len);
+        }
         wdi_indicate_buf(ctx, NDIS_STATUS_WDI_INDICATION_BSS_ENTRY_LIST,
                          WDI_PORT_ID_ADAPTER, WDI_TRANSACTION_ID_UNSOLICIT,
                          NDIS_STATUS_SUCCESS, buf, len);
@@ -455,6 +462,20 @@ static void complete_pending_oid(ONYX_WDI_CTX *ctx, PNDIS_OID_REQUEST req, NDIS_
     NdisMOidRequestComplete(ctx->MiniportHandle, req, st);
 }
 
+static void wdi_complete_task_m3(ONYX_WDI_CTX *ctx, ONYX_WDI_WORK_ITEM *it)
+{
+    if (!ctx || !it || !it->PendingOid)
+        return;
+    /* Let WdiOidRequest finish returning NDIS_STATUS_PENDING to NDIS before calling
+     * NdisMOidRequestComplete so NDIS delivers M3 synchronously to wdiwifi.sys
+     * strictly BEFORE we ever indicate M4. */
+    LARGE_INTEGER delay;
+    delay.QuadPart = -20000LL; /* 2 ms */
+    KeDelayExecutionThread(KernelMode, FALSE, &delay);
+    complete_pending_oid(ctx, it->PendingOid, NDIS_STATUS_SUCCESS);
+    it->PendingOid = NULL;
+}
+
 static void process_work_item(ONYX_WDI_CTX *ctx, ONYX_WDI_WORK_ITEM *it)
 {
     switch (it->Kind) {
@@ -495,12 +516,14 @@ static void process_work_item(ONYX_WDI_CTX *ctx, ONYX_WDI_WORK_ITEM *it)
     }
 
     case ONYX_WORK_TASK_OPEN: {
+        wdi_complete_task_m3(ctx, it);
         wdi_indicate_empty(ctx, NDIS_STATUS_WDI_INDICATION_OPEN_COMPLETE,
                            it->PortId, it->TxId, NDIS_STATUS_SUCCESS);
         break;
     }
 
     case ONYX_WORK_TASK_CLOSE: {
+        wdi_complete_task_m3(ctx, it);
         wdi_indicate_empty(ctx, NDIS_STATUS_WDI_INDICATION_CLOSE_COMPLETE,
                            it->PortId, it->TxId, NDIS_STATUS_SUCCESS);
         break;
@@ -509,6 +532,7 @@ static void process_work_item(ONYX_WDI_CTX *ctx, ONYX_WDI_WORK_ITEM *it)
     case ONYX_WORK_CREATE_PORT: {
         uint8_t *indBuf = NULL;
         ULONG indLen = 0;
+        wdi_complete_task_m3(ctx, it);
         InterlockedExchange(&ctx->PortCreated, 1);
         if (WdiTlvGenCreatePortComplete(ctx->PeerWdiVersion, ONYX_STA_PORT_ID,
                                         ctx->MacAddr, &indBuf, &indLen) == NDIS_STATUS_SUCCESS && indBuf) {
@@ -523,6 +547,7 @@ static void process_work_item(ONYX_WDI_CTX *ctx, ONYX_WDI_WORK_ITEM *it)
     }
 
     case ONYX_WORK_DELETE_PORT: {
+        wdi_complete_task_m3(ctx, it);
         if (ctx->Connected) {
             ctx->DisconnectActive = TRUE;
             wdi_data_peer_delete(ctx, ONYX_STA_PORT_ID);
@@ -538,6 +563,15 @@ static void process_work_item(ONYX_WDI_CTX *ctx, ONYX_WDI_WORK_ITEM *it)
     }
 
     case ONYX_WORK_SCAN: {
+        KIRQL irql;
+        wdi_complete_task_m3(ctx, it);
+        KeAcquireSpinLock(&ctx->TaskLock, &irql);
+        ctx->ScanActive    = TRUE;
+        ctx->ScanPortId    = it->PortId;
+        ctx->ScanTxId      = it->TxId;
+        ctx->ScanStartTick = KeQueryInterruptTime();
+        KeReleaseSpinLock(&ctx->TaskLock, irql);
+
         if (!ctx->HwRadioOn || !ctx->SwRadioOn) {
             onyx_wdi_on_scan_done(ctx->pAd, 1);
             break;
@@ -550,6 +584,19 @@ static void process_work_item(ONYX_WDI_CTX *ctx, ONYX_WDI_WORK_ITEM *it)
     }
 
     case ONYX_WORK_CONNECT: {
+        KIRQL irql;
+        wdi_complete_task_m3(ctx, it);
+        KeAcquireSpinLock(&ctx->TaskLock, &irql);
+        ctx->ConnectActive          = TRUE;
+        ctx->ConnectPortId          = it->PortId;
+        ctx->ConnectTxId            = it->TxId;
+        ctx->ConnectStartTick       = KeQueryInterruptTime();
+        ctx->ConnectAuthAlgo        = it->u.Connect.AuthAlgo;
+        ctx->ConnectUnicastCipher   = it->u.Connect.UnicastCipher;
+        ctx->ConnectMulticastCipher = it->u.Connect.MulticastCipher;
+        RtlCopyMemory(ctx->ConnectTargetBssid, it->u.Connect.Bssid, 6);
+        KeReleaseSpinLock(&ctx->TaskLock, irql);
+
         if (!ctx->HwRadioOn || !ctx->SwRadioOn) {
             onyx_wdi_on_join_failure(ctx->pAd, 1);
             break;
@@ -563,6 +610,7 @@ static void process_work_item(ONYX_WDI_CTX *ctx, ONYX_WDI_WORK_ITEM *it)
     }
 
     case ONYX_WORK_DISCONNECT: {
+        wdi_complete_task_m3(ctx, it);
         ctx->DisconnectActive = TRUE;
         wdi_data_peer_delete(ctx, it->PortId);
         InterlockedExchange(&ctx->Connected, 0);
@@ -577,6 +625,7 @@ static void process_work_item(ONYX_WDI_CTX *ctx, ONYX_WDI_WORK_ITEM *it)
     }
 
     case ONYX_WORK_RESET: {
+        wdi_complete_task_m3(ctx, it);
         ctx->DisconnectActive = TRUE;
         wdi_data_peer_delete(ctx, it->PortId);
         wdi_data_clear_privacy_exemptions(ctx);
@@ -593,6 +642,7 @@ static void process_work_item(ONYX_WDI_CTX *ctx, ONYX_WDI_WORK_ITEM *it)
 
     case ONYX_WORK_SET_RADIO: {
         BOOLEAN wantOn = it->u.SwRadioOn;
+        wdi_complete_task_m3(ctx, it);
         onyx_log_printf("WDI: SET_RADIO_STATE sw=%u\n", (unsigned)wantOn);
         InterlockedExchange(&ctx->SwRadioOn, wantOn ? 1 : 0);
         if (!wantOn && ctx->Connected) {
@@ -1119,23 +1169,31 @@ static NDIS_STATUS WdiOidRequest(NDIS_HANDLE MiniportAdapterContext, PNDIS_OID_R
 
     switch (oid) {
     case OID_WDI_TASK_OPEN: {
+        if (Req->DATA.METHOD_INFORMATION.OutputBufferLength < sizeof(WDI_MESSAGE_HEADER)) {
+            Req->DATA.METHOD_INFORMATION.BytesNeeded = sizeof(WDI_MESSAGE_HEADER);
+            return NDIS_STATUS_BUFFER_TOO_SHORT;
+        }
         ONYX_WDI_WORK_ITEM *it = wdi_alloc_work(ONYX_WORK_TASK_OPEN, hdr->PortId, hdr->TransactionId);
         if (!it) return NDIS_STATUS_RESOURCES;
         onyx_log_printf("WDI OID: TASK_OPEN tx=%u\n", hdr->TransactionId);
-        NDIS_STATUS st = wdi_copy_reply(Req, hdr, NDIS_STATUS_SUCCESS, NULL, 0);
-        if (st == NDIS_STATUS_SUCCESS) wdi_queue_work(ctx, it);
-        else ExFreePoolWithTag(it, ONYX_WDI_TAG);
-        return st;
+        it->PendingOid = Req;
+        if (!wdi_queue_work(ctx, it))
+            return wdi_copy_reply(Req, hdr, NDIS_STATUS_FAILURE, NULL, 0);
+        return NDIS_STATUS_PENDING;
     }
 
     case OID_WDI_TASK_CLOSE: {
+        if (Req->DATA.METHOD_INFORMATION.OutputBufferLength < sizeof(WDI_MESSAGE_HEADER)) {
+            Req->DATA.METHOD_INFORMATION.BytesNeeded = sizeof(WDI_MESSAGE_HEADER);
+            return NDIS_STATUS_BUFFER_TOO_SHORT;
+        }
         ONYX_WDI_WORK_ITEM *it = wdi_alloc_work(ONYX_WORK_TASK_CLOSE, hdr->PortId, hdr->TransactionId);
         if (!it) return NDIS_STATUS_RESOURCES;
         onyx_log_printf("WDI OID: TASK_CLOSE tx=%u\n", hdr->TransactionId);
-        NDIS_STATUS st = wdi_copy_reply(Req, hdr, NDIS_STATUS_SUCCESS, NULL, 0);
-        if (st == NDIS_STATUS_SUCCESS) wdi_queue_work(ctx, it);
-        else ExFreePoolWithTag(it, ONYX_WDI_TAG);
-        return st;
+        it->PendingOid = Req;
+        if (!wdi_queue_work(ctx, it))
+            return wdi_copy_reply(Req, hdr, NDIS_STATUS_FAILURE, NULL, 0);
+        return NDIS_STATUS_PENDING;
     }
 
     case OID_WDI_GET_ADAPTER_CAPABILITIES: {
@@ -1158,31 +1216,43 @@ static NDIS_STATUS WdiOidRequest(NDIS_HANDLE MiniportAdapterContext, PNDIS_OID_R
         uint32_t opMode = 0;
         BOOLEAN hasMac = FALSE;
         uint8_t reqMac[6] = {0};
+        if (Req->DATA.METHOD_INFORMATION.OutputBufferLength < sizeof(WDI_MESSAGE_HEADER)) {
+            Req->DATA.METHOD_INFORMATION.BytesNeeded = sizeof(WDI_MESSAGE_HEADER);
+            return NDIS_STATUS_BUFFER_TOO_SHORT;
+        }
         ONYX_WDI_WORK_ITEM *it = wdi_alloc_work(ONYX_WORK_CREATE_PORT, hdr->PortId, hdr->TransactionId);
         if (!it) return NDIS_STATUS_RESOURCES;
 
         WdiTlvParseCreatePort(ctx->PeerWdiVersion, tlvBuf, tlvLen, &opMode, &hasMac, reqMac);
         onyx_log_printf("WDI OID: TASK_CREATE_PORT tx=%u opMode=0x%x\n", hdr->TransactionId, opMode);
 
-        NDIS_STATUS st = wdi_copy_reply(Req, hdr, NDIS_STATUS_SUCCESS, NULL, 0);
-        if (st == NDIS_STATUS_SUCCESS) wdi_queue_work(ctx, it);
-        else ExFreePoolWithTag(it, ONYX_WDI_TAG);
-        return st;
+        it->PendingOid = Req;
+        if (!wdi_queue_work(ctx, it))
+            return wdi_copy_reply(Req, hdr, NDIS_STATUS_FAILURE, NULL, 0);
+        return NDIS_STATUS_PENDING;
     }
 
     case OID_WDI_TASK_DELETE_PORT: {
         uint16_t delPort = 0;
+        if (Req->DATA.METHOD_INFORMATION.OutputBufferLength < sizeof(WDI_MESSAGE_HEADER)) {
+            Req->DATA.METHOD_INFORMATION.BytesNeeded = sizeof(WDI_MESSAGE_HEADER);
+            return NDIS_STATUS_BUFFER_TOO_SHORT;
+        }
         ONYX_WDI_WORK_ITEM *it = wdi_alloc_work(ONYX_WORK_DELETE_PORT, hdr->PortId, hdr->TransactionId);
         if (!it) return NDIS_STATUS_RESOURCES;
         WdiTlvParseDeletePort(ctx->PeerWdiVersion, tlvBuf, tlvLen, &delPort);
         onyx_log_printf("WDI OID: TASK_DELETE_PORT port=%u tx=%u\n", (unsigned)delPort, hdr->TransactionId);
-        NDIS_STATUS st = wdi_copy_reply(Req, hdr, NDIS_STATUS_SUCCESS, NULL, 0);
-        if (st == NDIS_STATUS_SUCCESS) wdi_queue_work(ctx, it);
-        else ExFreePoolWithTag(it, ONYX_WDI_TAG);
-        return st;
+        it->PendingOid = Req;
+        if (!wdi_queue_work(ctx, it))
+            return wdi_copy_reply(Req, hdr, NDIS_STATUS_FAILURE, NULL, 0);
+        return NDIS_STATUS_PENDING;
     }
 
     case OID_WDI_TASK_SCAN: {
+        if (Req->DATA.METHOD_INFORMATION.OutputBufferLength < sizeof(WDI_MESSAGE_HEADER)) {
+            Req->DATA.METHOD_INFORMATION.BytesNeeded = sizeof(WDI_MESSAGE_HEADER);
+            return NDIS_STATUS_BUFFER_TOO_SHORT;
+        }
         ONYX_WDI_WORK_ITEM *it = wdi_alloc_work(ONYX_WORK_SCAN, hdr->PortId, hdr->TransactionId);
         if (!it) return NDIS_STATUS_RESOURCES;
 
@@ -1191,29 +1261,22 @@ static NDIS_STATUS WdiOidRequest(NDIS_HANDLE MiniportAdapterContext, PNDIS_OID_R
                         hdr->TransactionId, it->u.Scan.SsidCount,
                         it->u.Scan.ChannelCount, (unsigned)it->u.Scan.PassiveOnly);
 
-        KIRQL irql;
-        KeAcquireSpinLock(&ctx->TaskLock, &irql);
-        ctx->ScanActive    = TRUE;
-        ctx->ScanPortId    = hdr->PortId;
-        ctx->ScanTxId      = hdr->TransactionId;
-        ctx->ScanStartTick = KeQueryInterruptTime();
-        KeReleaseSpinLock(&ctx->TaskLock, irql);
-
-        NDIS_STATUS st = wdi_copy_reply(Req, hdr, NDIS_STATUS_SUCCESS, NULL, 0);
-        if (st == NDIS_STATUS_SUCCESS) {
-            if (!wdi_queue_work(ctx, it))
-                onyx_wdi_on_scan_done(ctx->pAd, 1);
-        } else {
-            ExFreePoolWithTag(it, ONYX_WDI_TAG);
-        }
-        return st;
+        it->PendingOid = Req;
+        if (!wdi_queue_work(ctx, it))
+            return wdi_copy_reply(Req, hdr, NDIS_STATUS_FAILURE, NULL, 0);
+        return NDIS_STATUS_PENDING;
     }
 
     case OID_WDI_GET_BSS_ENTRY_LIST: {
+        onyx_log_printf("WDI OID: GET_BSS_ENTRY_LIST tx=%u\n", hdr->TransactionId);
         return wdi_copy_reply(Req, hdr, NDIS_STATUS_SUCCESS, NULL, 0);
     }
 
     case OID_WDI_TASK_CONNECT: {
+        if (Req->DATA.METHOD_INFORMATION.OutputBufferLength < sizeof(WDI_MESSAGE_HEADER)) {
+            Req->DATA.METHOD_INFORMATION.BytesNeeded = sizeof(WDI_MESSAGE_HEADER);
+            return NDIS_STATUS_BUFFER_TOO_SHORT;
+        }
         ONYX_WDI_WORK_ITEM *it = wdi_alloc_work(ONYX_WORK_CONNECT, hdr->PortId, hdr->TransactionId);
         if (!it) return NDIS_STATUS_RESOURCES;
 
@@ -1227,64 +1290,55 @@ static NDIS_STATUS WdiOidRequest(NDIS_HANDLE MiniportAdapterContext, PNDIS_OID_R
             return wdi_copy_reply(Req, hdr, NDIS_STATUS_INVALID_DATA, NULL, 0);
         }
 
-        KIRQL irql;
-        KeAcquireSpinLock(&ctx->TaskLock, &irql);
-        ctx->ConnectActive          = TRUE;
-        ctx->ConnectPortId          = hdr->PortId;
-        ctx->ConnectTxId            = hdr->TransactionId;
-        ctx->ConnectStartTick       = KeQueryInterruptTime();
-        ctx->ConnectAuthAlgo        = it->u.Connect.AuthAlgo;
-        ctx->ConnectUnicastCipher   = it->u.Connect.UnicastCipher;
-        ctx->ConnectMulticastCipher = it->u.Connect.MulticastCipher;
-        RtlCopyMemory(ctx->ConnectTargetBssid, it->u.Connect.Bssid, 6);
-        KeReleaseSpinLock(&ctx->TaskLock, irql);
-
-        NDIS_STATUS st = wdi_copy_reply(Req, hdr, NDIS_STATUS_SUCCESS, NULL, 0);
-        if (st == NDIS_STATUS_SUCCESS) {
-            if (!wdi_queue_work(ctx, it))
-                onyx_wdi_on_join_failure(ctx->pAd, 1);
-        } else {
-            ExFreePoolWithTag(it, ONYX_WDI_TAG);
-        }
-        return st;
+        it->PendingOid = Req;
+        if (!wdi_queue_work(ctx, it))
+            return wdi_copy_reply(Req, hdr, NDIS_STATUS_FAILURE, NULL, 0);
+        return NDIS_STATUS_PENDING;
     }
 
     case OID_WDI_TASK_DISCONNECT: {
+        if (Req->DATA.METHOD_INFORMATION.OutputBufferLength < sizeof(WDI_MESSAGE_HEADER)) {
+            Req->DATA.METHOD_INFORMATION.BytesNeeded = sizeof(WDI_MESSAGE_HEADER);
+            return NDIS_STATUS_BUFFER_TOO_SHORT;
+        }
         ONYX_WDI_WORK_ITEM *it = wdi_alloc_work(ONYX_WORK_DISCONNECT, hdr->PortId, hdr->TransactionId);
         if (!it) return NDIS_STATUS_RESOURCES;
         onyx_log_printf("WDI OID: TASK_DISCONNECT tx=%u\n", hdr->TransactionId);
-        NDIS_STATUS st = wdi_copy_reply(Req, hdr, NDIS_STATUS_SUCCESS, NULL, 0);
-        if (st == NDIS_STATUS_SUCCESS)
-            wdi_queue_work(ctx, it);
-        else
-            ExFreePoolWithTag(it, ONYX_WDI_TAG);
-        return st;
+        it->PendingOid = Req;
+        if (!wdi_queue_work(ctx, it))
+            return wdi_copy_reply(Req, hdr, NDIS_STATUS_FAILURE, NULL, 0);
+        return NDIS_STATUS_PENDING;
     }
 
     case OID_WDI_TASK_DOT11_RESET: {
+        if (Req->DATA.METHOD_INFORMATION.OutputBufferLength < sizeof(WDI_MESSAGE_HEADER)) {
+            Req->DATA.METHOD_INFORMATION.BytesNeeded = sizeof(WDI_MESSAGE_HEADER);
+            return NDIS_STATUS_BUFFER_TOO_SHORT;
+        }
         ONYX_WDI_WORK_ITEM *it = wdi_alloc_work(ONYX_WORK_RESET, hdr->PortId, hdr->TransactionId);
         if (!it) return NDIS_STATUS_RESOURCES;
         onyx_log_printf("WDI OID: TASK_DOT11_RESET tx=%u\n", hdr->TransactionId);
-        NDIS_STATUS st = wdi_copy_reply(Req, hdr, NDIS_STATUS_SUCCESS, NULL, 0);
-        if (st == NDIS_STATUS_SUCCESS)
-            wdi_queue_work(ctx, it);
-        else
-            ExFreePoolWithTag(it, ONYX_WDI_TAG);
-        return st;
+        it->PendingOid = Req;
+        if (!wdi_queue_work(ctx, it))
+            return wdi_copy_reply(Req, hdr, NDIS_STATUS_FAILURE, NULL, 0);
+        return NDIS_STATUS_PENDING;
     }
 
     case OID_WDI_TASK_SET_RADIO_STATE: {
         BOOLEAN swOn = TRUE;
+        if (Req->DATA.METHOD_INFORMATION.OutputBufferLength < sizeof(WDI_MESSAGE_HEADER)) {
+            Req->DATA.METHOD_INFORMATION.BytesNeeded = sizeof(WDI_MESSAGE_HEADER);
+            return NDIS_STATUS_BUFFER_TOO_SHORT;
+        }
         ONYX_WDI_WORK_ITEM *it = wdi_alloc_work(ONYX_WORK_SET_RADIO, hdr->PortId, hdr->TransactionId);
         if (!it) return NDIS_STATUS_RESOURCES;
         WdiTlvParseSetRadioState(ctx->PeerWdiVersion, tlvBuf, tlvLen, &swOn);
+        onyx_log_printf("WDI OID: TASK_SET_RADIO_STATE tx=%u sw=%u\n", hdr->TransactionId, (unsigned)swOn);
         it->u.SwRadioOn = swOn;
-        NDIS_STATUS st = wdi_copy_reply(Req, hdr, NDIS_STATUS_SUCCESS, NULL, 0);
-        if (st == NDIS_STATUS_SUCCESS)
-            wdi_queue_work(ctx, it);
-        else
-            ExFreePoolWithTag(it, ONYX_WDI_TAG);
-        return st;
+        it->PendingOid = Req;
+        if (!wdi_queue_work(ctx, it))
+            return wdi_copy_reply(Req, hdr, NDIS_STATUS_FAILURE, NULL, 0);
+        return NDIS_STATUS_PENDING;
     }
 
     case OID_WDI_ABORT_TASK: {
