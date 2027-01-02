@@ -36,6 +36,7 @@ void hv_handle_sync_lower(struct hv_regs *regs) {
         uint64_t ipa = ((hpfar & 0x00000FFFFFFFFFF0ULL) << 8) | (far & 0xFFFULL);
         if (hv_vgic_mmio(regs, ipa, (uint32_t)esr) ||
             hv_xhci_mmio(regs, ipa, (uint32_t)esr) ||
+            hv_usb_cdc_mmio(regs, ipa, (uint32_t)esr) ||
             hv_vsdhci_mmio(regs, ipa, (uint32_t)esr) ||
             hv_vtouch_mmio(regs, ipa, (uint32_t)esr) ||
             hv_ec_mmio(regs, ipa, (uint32_t)esr)) {
@@ -91,11 +92,13 @@ void hv_handle_sync_lower(struct hv_regs *regs) {
                 regs->x[0] = (uint64_t)hv_psci_affinity_info(regs->x[1]);
                 return;
             case 0x84000008U: /* SYSTEM_OFF */
+                hv_usb_cdc_stop();
                 hv_audio_shutdown();
                 hv_vbus_off();
                 hv_smc_call(0x84000008ULL, 0, 0, 0);
                 for (;;) __asm__ volatile("wfi");
             case 0x84000009U: /* SYSTEM_RESET */
+                hv_usb_cdc_stop();
                 hv_audio_shutdown();
                 hv_vbus_off();
                 hv_smc_call(0x84000009ULL, 0, 0, 0);
@@ -124,6 +127,7 @@ void hv_handle_sync_lower(struct hv_regs *regs) {
         }
         if (iss == 0x0003U) {
             /* HVC #3: PSCI system reset */
+            hv_usb_cdc_stop();
             hv_audio_shutdown();
             hv_vbus_off();
             hv_smc_call(0x84000009ULL, 0, 0, 0);
@@ -198,7 +202,8 @@ void hv_main(uint64_t dtb_pa) {
     hv_audio_init();        /* MT8168 AFE DL1 + MT6357 DAC (48kHz stereo, speaker/HP amp) */
     hv_mali_init();         /* Power on MT8168 Mali-G52 MC1 @ 450 MHz for WDDM 2.0 */
     hv_osk_init();          /* Always-on-top DISP_OVL0 Layer 3 OSK @ 0xB7C38000 */
-    hv_vtouch_init();       /* Virtual xHCI: HID Touch + Kbd + Consumer Vol + Accel 3D */
+    hv_vtouch_init();       /* Virtual xHCI: HID Touch + Kbd + Consumer Vol + Accel 3D + Audio + CDC */
+    hv_usb_cdc_init();      /* MT8168 MTU3 HS Dual CDC-ACM gadget (ACM0=Win bridge, ACM1=EL2 ctrl) */
     hv_accel_init();        /* MC3416 3-axis accelerometer on I2C2 (0x4C) -> HID Sensor */
     hv_puts(COL_GREEN, "  [EL2] Physical GICv3 (EOImode=1) + vGICv2 + vTouch + OSK OK\n");
 

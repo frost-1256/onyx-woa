@@ -565,6 +565,7 @@ void hv_osk_filter(struct vt_frame *f)
                 }
                 if (in_rst_button(px, py)) {
                     if (osk.rst_arm) {
+                        hv_usb_cdc_stop();
                         hv_audio_shutdown();
                         hv_vbus_off();
                         hv_smc_call(0x84000009ULL, 0, 0, 0);
